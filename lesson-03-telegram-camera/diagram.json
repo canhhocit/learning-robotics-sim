@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "author": "Robotics Learning",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -170, "left": 40, "attrs": { "delayTime": "3" } },
+    { "type": "board-ssd1306", "id": "oled1", "top": 240, "left": 180, "attrs": { "i2cAddress": "0x3c" } },
+    { "type": "wokwi-servo", "id": "servo_pan", "top": -60, "left": -260, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo_tilt", "top": 100, "left": -260, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_rec", "top": 20, "left": 230, "attrs": { "color": "red" } },
+    { "type": "wokwi-resistor", "id": "r_rec", "top": 80, "left": 225, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "led_motion", "top": 110, "left": 230, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-resistor", "id": "r_motion", "top": 170, "left": 225, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "buzzer1", "top": -160, "left": 230, "attrs": { "volume": "0.3" } }
+  ],
+  "connections": [
+    [ "pir1:VCC", "esp:3V3", "red", [] ],
+    [ "pir1:GND", "esp:GND.1", "black", [] ],
+    [ "pir1:OUT", "esp:27", "orange", [] ],
+    [ "oled1:VCC", "esp:3V3", "red", [] ],
+    [ "oled1:GND", "esp:GND.2", "black", [] ],
+    [ "oled1:SDA", "esp:21", "blue", [] ],
+    [ "oled1:SCL", "esp:22", "purple", [] ],
+    [ "servo_pan:V+", "esp:5V", "red", [] ],
+    [ "servo_pan:GND", "esp:GND.1", "black", [] ],
+    [ "servo_pan:PWM", "esp:13", "green", [] ],
+    [ "servo_tilt:V+", "esp:5V", "red", [] ],
+    [ "servo_tilt:GND", "esp:GND.1", "black", [] ],
+    [ "servo_tilt:PWM", "esp:14", "cyan", [] ],
+    [ "esp:26", "r_rec:1", "red", [] ],
+    [ "r_rec:2", "led_rec:A", "red", [] ],
+    [ "led_rec:C", "esp:GND.2", "black", [] ],
+    [ "esp:33", "r_motion:1", "gold", [] ],
+    [ "r_motion:2", "led_motion:A", "gold", [] ],
+    [ "led_motion:C", "esp:GND.2", "black", [] ],
+    [ "buzzer1:1", "esp:GND.2", "black", [] ],
+    [ "buzzer1:2", "esp:25", "magenta", [] ]
+  ],
+  "dependencies": {}
+}

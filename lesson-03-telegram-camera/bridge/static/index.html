@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32 Camera Giám Sát</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--green:#22c55e;--amber:#f59e0b;--red:#ef4444}
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{background:var(--bg);color:var(--text);padding:16px}
+  .wrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  h1{font-size:1.2rem}
+  h2{font-size:.95rem;margin-bottom:10px}
+  .badge{font-size:.78rem;padding:5px 11px;border-radius:99px;background:var(--line);font-weight:600}
+  .badge.ok{color:var(--green)} .badge.bad{color:var(--red)}
+  .layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+  @media (max-width:860px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--card);border-radius:14px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+  .video{position:relative;border-radius:10px;overflow:hidden;background:#000;aspect-ratio:4/3}
+  .video img{width:100%;height:100%;object-fit:contain;display:block}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  button{border:none;border-radius:10px;padding:10px 14px;font-size:.9rem;font-weight:600;cursor:pointer;color:var(--text);background:var(--line);transition:transform .08s,background .15s}
+  button:active{transform:scale(.96)}
+  button:disabled{opacity:.5;cursor:wait}
+  .on{background:var(--green);color:#052e16}
+  .danger{background:var(--red)}
+  .primary{background:#0284c7}
+  .muted{color:var(--muted);font-size:.8rem}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:var(--bg);border-radius:10px;padding:10px}
+  .stat .lbl{font-size:.72rem;color:var(--muted);margin-bottom:3px}
+  .stat .val{font-size:1.05rem;font-weight:700}
+  .alert{color:var(--red)}
+  .dpad{display:grid;grid-template-columns:repeat(3,64px);gap:8px;justify-content:center;margin:14px 0}
+  .dpad button{height:52px;font-size:1.2rem;padding:0}
+  .dpad .blank{visibility:hidden}
+  .slider{display:grid;grid-template-columns:60px 1fr 46px;gap:8px;align-items:center;margin-top:8px;font-size:.85rem}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .snap{margin-top:10px}
+  .snap img{width:100%;border-radius:10px;border:1px solid var(--line)}
+  ul.log{list-style:none;max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+  ul.log li{display:flex;gap:8px;font-size:.84rem;background:var(--bg);padding:7px 10px;border-radius:8px}
+  ul.log .t{color:var(--muted);font-variant-numeric:tabular-nums}
+  ul.log .k{font-weight:700;min-width:58px}
+  .k-motion{color:var(--red)} .k-photo{color:var(--accent)} .k-camera{color:var(--green)} .k-alarm{color:var(--amber)} .k-system{color:var(--muted)}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--red);padding:10px 16px;border-radius:10px;font-size:.88rem;display:none;max-width:90vw}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📷 ESP32 Camera Giám Sát</h1>
+    <span class="badge bad" id="esp">Đang kết nối ESP32...</span>
+  </header>
+
+  <div class="layout">
+    <section class="card">
+      <div class="video"><img id="feed" src="/frame.jpg" alt="Camera"></div>
+      <div class="row">
+        <button id="btnCam">📷 Bật camera</button>
+        <button id="btnSnap" class="primary">📸 Chụp ảnh</button>
+        <span class="muted" id="src">Nguồn: --</span>
+      </div>
+      <div class="snap" id="snapWrap" hidden>
+        <div class="row" style="justify-content:space-between;margin:0 0 6px">
+          <span class="muted">Ảnh vừa chụp</span>
+          <a id="snapLink" class="muted" download="snapshot.jpg" style="color:var(--accent)">Tải về</a>
+        </div>
+        <img id="snapImg" alt="Ảnh chụp">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Điều khiển giá xoay</h2>
+      <div class="stats">
+        <div class="stat"><div class="lbl">Pan (ngang)</div><div class="val" id="vPan">--°</div></div>
+        <div class="stat"><div class="lbl">Tilt (dọc)</div><div class="val" id="vTilt">--°</div></div>
+        <div class="stat"><div class="lbl">Báo động</div><div class="val" id="vArm">--</div></div>
+        <div class="stat"><div class="lbl">Chuyển động</div><div class="val" id="vMotion">--</div></div>
+      </div>
+
+      <div class="dpad">
+        <span class="blank"></span><button data-move="0,15" title="Lên (↑)">⬆️</button><span class="blank"></span>
+        <button data-move="-15,0" title="Trái (←)">⬅️</button><button id="btnCenter" title="Về giữa">🎯</button><button data-move="15,0" title="Phải (→)">➡️</button>
+        <span class="blank"></span><button data-move="0,-15" title="Xuống (↓)">⬇️</button><span class="blank"></span>
+      </div>
+
+      <div class="slider"><span>Pan</span><input type="range" id="sPan" min="0" max="180" value="90"><span id="lPan">90°</span></div>
+      <div class="slider"><span>Tilt</span><input type="range" id="sTilt" min="20" max="160" value="90"><span id="lTilt">90°</span></div>
+
+      <div class="row" style="margin-top:14px">
+        <button id="btnArm" style="flex:1">🛡 Báo động</button>
+      </div>
+      <p class="muted" style="margin-top:10px">Mẹo: dùng phím mũi tên để xoay. Trên Wokwi, bấm vào cảm biến PIR để giả lập có người đi qua.</p>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Nhật ký sự kiện</h2>
+    <ul class="log" id="log"></ul>
+  </section>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = {};
+let dragging = false;
+
+function toast(msg){
+  const el = $('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+async function api(path, body){
+  try{
+    const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body || {})});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) toast(d.error || ('Lỗi HTTP ' + r.status));
+    if(d.status) render(d.status);
+    return d;
+  }catch(e){
+    toast('Không gọi được bridge: ' + e.message);
+    return {};
+  }
+}
+
+function render(s){
+  state = {...state, ...s};
+  const esp = $('esp');
+  if(state.online){
+    esp.textContent = 'ESP32 online · ' + (state.ip || '');
+    esp.className = 'badge ok';
+  }else{
+    esp.textContent = 'ESP32 offline – bấm Play trên Wokwi';
+    esp.className = 'badge bad';
+  }
+
+  const pan = state.targetPan ?? state.pan;
+  const tilt = state.targetTilt ?? state.tilt;
+  $('vPan').textContent = (pan ?? '--') + '°';
+  $('vTilt').textContent = (tilt ?? '--') + '°';
+  if(!dragging && pan !== undefined){
+    $('sPan').value = pan; $('lPan').textContent = pan + '°';
+    $('sTilt').value = tilt; $('lTilt').textContent = tilt + '°';
+  }
+
+  $('vArm').textContent = state.armed ? 'BẬT 🛡' : 'TẮT';
+  const vm = $('vMotion');
+  vm.textContent = (state.motion ? '🚨 CÓ · ' : '') + '#' + (state.motionCount ?? 0);
+  vm.className = 'val' + (state.motion ? ' alert' : '');
+
+  const btnCam = $('btnCam');
+  btnCam.textContent = state.camOnPc ? '📷 Tắt camera' : '📷 Bật camera';
+  btnCam.className = state.camOnPc ? 'on' : '';
+  const btnArm = $('btnArm');
+  btnArm.textContent = state.armed ? '🛡 Tắt báo động' : '🛡 Bật báo động';
+  btnArm.className = state.armed ? 'danger' : '';
+
+  const srcText = {webcam:'webcam laptop', simulated:'hình mô phỏng (không thấy webcam)', off:'đang tắt'};
+  $('src').textContent = 'Nguồn: ' + (srcText[state.cameraSource] || '--');
+
+  if(Array.isArray(s.events)) renderLog(s.events);
+}
+
+function renderLog(events){
+  const ul = $('log');
+  ul.replaceChildren(...events.map((ev) => {
+    const li = document.createElement('li');
+    const t = document.createElement('span'); t.className = 't'; t.textContent = ev.time;
+    const k = document.createElement('span'); k.className = 'k k-' + ev.kind; k.textContent = ev.kind;
+    const x = document.createElement('span'); x.textContent = ev.text;
+    li.append(t, k, x);
+    return li;
+  }));
+}
+
+async function poll(){
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    render(await r.json());
+  }catch(e){
+    $('esp').textContent = 'Mất kết nối tới bridge (app.py)';
+    $('esp').className = 'badge bad';
+  }
+  setTimeout(poll, 700);
+}
+
+function move(dpan, dtilt){ api('/api/move', {dpan, dtilt}); }
+
+document.querySelectorAll('[data-move]').forEach((b) => {
+  b.addEventListener('click', () => {
+    const [dp, dt] = b.dataset.move.split(',').map(Number);
+    move(dp, dt);
+  });
+});
+$('btnCenter').addEventListener('click', () => api('/api/center'));
+$('btnCam').addEventListener('click', () => api('/api/camera', {on: !state.camOnPc}));
+$('btnArm').addEventListener('click', () => api('/api/arm', {on: !state.armed}));
+
+for(const [id, key, label] of [['sPan','pan','lPan'], ['sTilt','tilt','lTilt']]){
+  const el = $(id);
+  el.addEventListener('input', () => { dragging = true; $(label).textContent = el.value + '°'; });
+  el.addEventListener('change', async () => { await api('/api/move', {[key]: Number(el.value)}); dragging = false; });
+}
+
+$('btnSnap').addEventListener('click', async () => {
+  const btn = $('btnSnap');
+  btn.disabled = true;
+  try{
+    const r = await fetch('/api/snapshot', {method:'POST'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const url = URL.createObjectURL(await r.blob());
+    if($('snapImg').src.startsWith('blob:')) URL.revokeObjectURL($('snapImg').src);
+    $('snapImg').src = url;
+    $('snapLink').href = url;
+    $('snapWrap').hidden = false;
+  }catch(e){
+    toast('Chụp ảnh lỗi: ' + e.message);
+  }finally{
+    btn.disabled = false;
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if(e.target.tagName === 'INPUT') return;
+  const keys = {ArrowLeft:[-15,0], ArrowRight:[15,0], ArrowUp:[0,15], ArrowDown:[0,-15]};
+  if(keys[e.key]){ e.preventDefault(); move(...keys[e.key]); }
+});
+
+function scheduleNextFrame(){
+  const delay = state.camOnPc ? 66 : 500;
+  clearTimeout(scheduleNextFrame._t);
+  scheduleNextFrame._t = setTimeout(() => {
+    $('feed').src = '/frame.jpg?t=' + Date.now();
+  }, delay);
+}
+$('feed').addEventListener('load', scheduleNextFrame);
+$('feed').addEventListener('error', scheduleNextFrame);
+
+poll();
+scheduleNextFrame();
+</script>
+</body>
+</html>
