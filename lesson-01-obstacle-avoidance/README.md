@@ -7,32 +7,25 @@
 ## 1. Kiến trúc hệ thống
 
 ### 1.1. Kiến trúc phần mềm (Software Architecture)
-Firmware được thiết kế theo mô hình **non-blocking** dùng `millis()` (không dùng `delay()` chặn vòng lặp), tách thành 4 khối xử lý độc lập:
+Firmware được thiết kế theo mô hình **non-blocking** dùng `millis()` (không dùng `delay()` chặn vòng lặp), tách thành 5 khối xử lý độc lập:
 
 ```mermaid
 flowchart LR
     S["Cảm biến HC-SR04<br/>(80 ms / lần)"] --> F["Bộ lọc trung vị<br/>(Median 3 mẫu)"]
-    F --> FSM["Máy trạng thái<br/>(FSM)"]
+    F --> FSM["Máy trạng thái<br/>(AUTO / MANUAL)"]
+    W["Wi-Fi Web Server<br/>(Port 80)"] <--> FSM
     FSM --> M["2x Servo<br/>(Bánh trái / phải)"]
     FSM --> L["2x LED<br/>(Xanh / Đỏ)"]
     FSM --> D["OLED SSD1306 & Serial<br/>(150 ms / lần)"]
 ```
 
 - **Khối thu thập & lọc nhiễu (`readFilteredDistanceCm`):** Đo 3 xung liên tiếp từ HC-SR04 (timeout `25 ms`), lấy giá trị trung vị để loại bỏ xung nhiễu đột biến.
-- **Khối điều khiển trung tâm (`updateStateMachine`):** Finite State Machine gồm 3 trạng thái:
-
-```mermaid
-stateDiagram-v2
-    [*] --> FORWARD
-    FORWARD --> REVERSE: "dist <= 15 cm"
-    FORWARD --> TURN_RIGHT: "15 < dist <= 35 cm"
-    REVERSE --> TURN_RIGHT: "Sau 600 ms"
-    TURN_RIGHT --> FORWARD: "Sau 700 ms & dist > 35 cm"
-    TURN_RIGHT --> REVERSE: "Sau 700 ms & dist <= 15 cm"
-```
-
-- **Khối chấp hành (`setMotors`):** Điều khiển 2 Servo lắp đối xứng (bánh trái `GPIO 13`, bánh phải `GPIO 14`), với góc `90°` là đứng yên.
-- **Khối giám sát (`updateDisplay`):** Cập nhật trạng thái, khoảng cách (`cm`) và góc Servo L/R lên OLED SSD1306 qua bus I2C mỗi `150 ms`.
+- **Khối điều khiển trung tâm (`updateStateMachine`):** Hỗ trợ 2 chế độ:
+  - **`AUTO` (Mặc định):** Finite State Machine tự tránh vật cản (`FORWARD`, `REVERSE`, `TURN_RIGHT`).
+  - **`MANUAL`:** Lái tay trực tiếp từ Web Dashboard (`FWD`, `REV`, `LEFT`, `RIGHT`, `STOP`).
+- **Khối Web Server (`setupWebServer`):** Phục vụ giao diện Web Dashboard responsive (dùng được trên cả PC và điện thoại) cùng các endpoint JSON: `/api/status`, `/api/mode`, `/api/cmd`, `/api/config`.
+- **Khối chấp hành (`applyStateOutputs`):** Điều khiển 2 Servo lắp đối xứng (bánh trái `GPIO 13`, bánh phải `GPIO 14`), với góc `90°` là đứng yên.
+- **Khối giám sát (`updateDisplay`):** Cập nhật chế độ, địa chỉ IP, trạng thái, khoảng cách (`cm`) và góc Servo L/R lên OLED SSD1306 qua bus I2C mỗi `150 ms`.
 
 ### 1.2. Kiến trúc phần cứng (Hardware & Pinout)
 
@@ -86,7 +79,12 @@ flowchart TD
    - **Vật cản tầm trung (`15 cm < dist <= 35 cm`):** Robot quay phải tại chỗ (`TURN_RIGHT`) trong `700 ms`, LED đỏ sáng. Nếu hết `700 ms` phía trước vẫn còn vật cản (`15..35 cm`), robot tiếp tục quay thêm một nhịp `700 ms`.
    - **Vật cản quá gần (`<= 15 cm`):** Robot lùi lại (`REVERSE`) trong `600 ms`, LED đỏ sáng, sau đó tự động chuyển sang `TURN_RIGHT` để đổi hướng.
 
-### 2.3. Thao tác trên Wokwi Simulator
-1. Mở link mô phỏng ở đầu tài liệu và nhấn **Start the simulation**.
-2. Click vào cảm biến **HC-SR04** trên sơ đồ để mở thanh trượt khoảng cách.
-3. Kéo thanh trượt xuống dưới `35 cm` hoặc `15 cm` để quan sát sự thay đổi đồng bộ giữa **Servo L/R**, **LED Xanh/Đỏ**, **OLED SSD1306** và **Serial Monitor**.
+### 2.3. Thao tác trên Wokwi Simulator & Web Dashboard
+1. Build firmware (nếu vừa sửa code): `pio run -d lesson-01-obstacle-avoidance`.
+2. Mở [diagram.json](./diagram.json) trong VS Code và nhấn **Play** (hoặc mở link Wokwi ở đầu tài liệu).
+3. Chờ Serial Monitor / OLED hiện địa chỉ IP (trên Wokwi sẽ kết nối mạng ảo `Wokwi-GUEST`).
+4. Mở trình duyệt tại **`http://localhost:8180`** (port forwarding được cấu hình sẵn trong [wokwi.toml](./wokwi.toml)) để xem **Web Dashboard**:
+   - Xem khoảng cách realtime, trạng thái, góc Servo L/R.
+   - Chuyển đổi giữa **`AUTO` (Tự hành)** và **`MANUAL` (Lái tay)** bằng nút bấm trên Web/điện thoại.
+   - Điều chỉnh trực tiếp ngưỡng `Lùi khẩn cấp` / `Rẽ tránh`.
+5. Click vào cảm biến **HC-SR04** trên sơ đồ và kéo thanh trượt để quan sát phản hồi đồng bộ giữa **Servo L/R**, **LED Xanh/Đỏ**, **OLED SSD1306** và **Web Dashboard**.
