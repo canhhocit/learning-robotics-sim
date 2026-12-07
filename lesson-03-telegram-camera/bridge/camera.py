@@ -47,6 +47,10 @@ class Camera:
         self._frame_ready = threading.Event()
 
         self.source = "off"  # off | webcam | simulated
+        self.cv_overlay = True
+        self._prev_gray: np.ndarray | None = None
+        self.target_box: tuple[int, int, int, int] | None = None
+        self.target_error: tuple[float, float] | None = None
         self._target_pan = 90.0
         self._target_tilt = 90.0
         self._view_pan = 90.0
@@ -70,6 +74,9 @@ class Camera:
             self._cap = self._open_capture()
             self.source = "webcam" if self._cap is not None else "simulated"
             self._raw = None
+            self._prev_gray = None
+            self.target_box = None
+            self.target_error = None
             self._frame_ready.clear()
             self._running = True
             self._thread = threading.Thread(target=self._loop, name="camera", daemon=True)
@@ -88,6 +95,9 @@ class Camera:
                 self._cap.release()
                 self._cap = None
             self._raw = None
+            self._prev_gray = None
+            self.target_box = None
+            self.target_error = None
             self.source = "off"
 
     def wait_first_frame(self, timeout: float = 3.0) -> bool:
@@ -130,7 +140,46 @@ class Camera:
                 frame = self._simulated_frame()
                 time.sleep(1 / 20)
             self._raw = frame
+            if self.cv_overlay:
+                self._detect_motion(frame)
             self._frame_ready.set()
+
+    def _detect_motion(self, frame: np.ndarray) -> None:
+        """OpenCV Frame Differencing: tìm vùng chuyển động lớn nhất và độ lệch tâm (-1..+1)."""
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.GaussianBlur(gray, (15, 15), 0)
+        if self._prev_gray is None or self._prev_gray.shape != gray.shape:
+            self._prev_gray = gray
+            self.target_box = None
+            self.target_error = None
+            return
+
+        delta = cv2.absdiff(self._prev_gray, gray)
+        # Cập nhật nền chậm để bám chuyển động mượt
+        self._prev_gray = cv2.addWeighted(self._prev_gray, 0.75, gray, 0.25, 0)
+        _, thresh = cv2.threshold(delta, 22, 255, cv2.THRESH_BINARY)
+        thresh = cv2.dilate(thresh, None, iterations=2)
+        contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        best = None
+        best_area = 900.0
+        for c in contours:
+            area = cv2.contourArea(c)
+            if area > best_area:
+                best_area = area
+                best = cv2.boundingRect(c)
+
+        if best is None:
+            self.target_box = None
+            self.target_error = None
+            return
+
+        x, y, bw, bh = best
+        h, w = frame.shape[:2]
+        cx = x + bw / 2.0
+        cy = y + bh / 2.0
+        self.target_box = best
+        self.target_error = ((cx - w / 2.0) / (w / 2.0), (cy - h / 2.0) / (h / 2.0))
 
     # ----------------------------------------------------------------- frames
     def get_frame(self) -> np.ndarray:
@@ -179,6 +228,30 @@ class Camera:
         if self.source == "simulated":
             cv2.putText(frame, "SIMULATED FEED (khong tim thay webcam)", (8, h - 12), font, 0.5,
                         (0, 200, 255), 1, cv2.LINE_AA)
+
+        # Vẽ khung nhận diện chuyển động & tâm lệch (Visual Servoing)
+        if self.cv_overlay and not self.digital_ptz:
+            box = self.target_box
+        else:
+            box = self.target_box
+        if self.cv_overlay and box is not None:
+            bx, by, bw, bh = box
+            if self.digital_ptz:
+                # Quy đổi tọa độ từ raw sang vùng crop hiện tại
+                px = (_clamp(self._view_pan, PAN_MIN, PAN_MAX) - PAN_MIN) / (PAN_MAX - PAN_MIN)
+                ty = (_clamp(self._view_tilt, TILT_MIN, TILT_MAX) - TILT_MIN) / (TILT_MAX - TILT_MIN)
+                ox = (w - w * self.zoom) * px
+                oy = (h - h * self.zoom) * (1 - ty)
+                bx = int((bx - ox) / self.zoom)
+                by = int((by - oy) / self.zoom)
+                bw = int(bw / self.zoom)
+                bh = int(bh / self.zoom)
+            cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (34, 197, 94), 2)
+            tcx, tcy = bx + bw // 2, by + bh // 2
+            cv2.circle(frame, (tcx, tcy), 5, (34, 197, 94), -1)
+            cv2.line(frame, (w // 2, h // 2), (tcx, tcy), (56, 189, 248), 1)
+            cv2.putText(frame, "MOTION TARGET", (bx, max(40, by - 6)), font, 0.45, (34, 197, 94), 1, cv2.LINE_AA)
+        cv2.drawMarker(frame, (w // 2, h // 2), (148, 163, 184), cv2.MARKER_CROSS, 14, 1)
 
     def _simulated_frame(self) -> np.ndarray:
         w, h = self.width, self.height

@@ -53,6 +53,12 @@ int targetTilt = TILT_HOME;
 
 bool camOn = false;
 bool armed = true;
+bool patrolOn = false;
+int patrolDir = 1;
+constexpr int PATROL_PAN_MIN = 20;
+constexpr int PATROL_PAN_MAX = 160;
+constexpr unsigned long PATROL_STEP_INTERVAL_MS = 45;
+unsigned long lastPatrolAt = 0;
 
 bool motionActive = false;
 bool pirLastRaw = false;
@@ -68,6 +74,21 @@ int clampInt(int value, int lo, int hi) {
   if (value < lo) return lo;
   if (value > hi) return hi;
   return value;
+}
+
+void updatePatrol(unsigned long now) {
+  if (!patrolOn) return;
+  if (now - lastPatrolAt < PATROL_STEP_INTERVAL_MS) return;
+  lastPatrolAt = now;
+
+  targetPan += patrolDir;
+  if (targetPan >= PATROL_PAN_MAX) {
+    targetPan = PATROL_PAN_MAX;
+    patrolDir = -1;
+  } else if (targetPan <= PATROL_PAN_MIN) {
+    targetPan = PATROL_PAN_MIN;
+    patrolDir = 1;
+  }
 }
 
 void updateServos(unsigned long now) {
@@ -98,6 +119,10 @@ void updateMotionSensor(unsigned long now) {
   if (motionActive) {
     motionCount++;
     lastMotionAt = now;
+    if (patrolOn) {
+      // Khóa góc tại vị trí phát hiện chuyển động khi đang tuần tra
+      patrolOn = false;
+    }
     Serial.print(F("Motion detected #"));
     Serial.println(motionCount);
     if (armed) {
@@ -121,7 +146,7 @@ void updateDisplay() {
   display.println(line);
 
   display.setCursor(0, 28);
-  snprintf(line, sizeof(line), "CAM:%s  ARM:%s", camOn ? "ON " : "OFF", armed ? "ON" : "OFF");
+  snprintf(line, sizeof(line), "CAM:%s ARM:%s %s", camOn ? "ON" : "OF", armed ? "ON" : "OF", patrolOn ? "PAT" : "");
   display.println(line);
 
   display.setCursor(0, 41);
@@ -146,6 +171,7 @@ String buildStatusJson() {
   json += "\"targetTilt\":" + String(targetTilt) + ",";
   json += "\"camOn\":" + String(camOn ? "true" : "false") + ",";
   json += "\"armed\":" + String(armed ? "true" : "false") + ",";
+  json += "\"patrol\":" + String(patrolOn ? "true" : "false") + ",";
   json += "\"motion\":" + String(motionActive ? "true" : "false") + ",";
   json += "\"motionSeq\":" + String(motionCount) + ",";
   json += "\"motionCount\":" + String(motionCount) + ",";
@@ -177,6 +203,7 @@ void setupWebServer() {
   server.on("/api/status", HTTP_GET, sendStatus);
 
   server.on("/api/move", HTTP_GET, []() {
+    patrolOn = false;
     if (server.hasArg("pan")) targetPan = server.arg("pan").toInt();
     if (server.hasArg("tilt")) targetTilt = server.arg("tilt").toInt();
     if (server.hasArg("dpan")) targetPan += server.arg("dpan").toInt();
@@ -187,8 +214,14 @@ void setupWebServer() {
   });
 
   server.on("/api/center", HTTP_GET, []() {
+    patrolOn = false;
     targetPan = PAN_HOME;
     targetTilt = TILT_HOME;
+    sendStatus();
+  });
+
+  server.on("/api/patrol", HTTP_GET, []() {
+    patrolOn = argIsOn("on");
     sendStatus();
   });
 
@@ -268,6 +301,7 @@ void loop() {
   server.handleClient();
 
   unsigned long now = millis();
+  updatePatrol(now);
   updateServos(now);
   updateMotionSensor(now);
 

@@ -26,6 +26,8 @@ HELP_TEXT = (
     "/photo – chụp ảnh gửi về đây\n"
     "/cam_on, /cam_off – bật/tắt camera\n"
     "/arm, /disarm – bật/tắt báo động chuyển động\n"
+    "/patrol – bật/tắt tuần tra tự động\n"
+    "/track – bật/tắt tự bám mục tiêu (OpenCV)\n"
     "/pan 0-180 – xoay ngang tới góc\n"
     "/tilt 20-160 – xoay dọc tới góc\n"
     "/center – về giữa\n"
@@ -40,6 +42,8 @@ COMMANDS = [
     BotCommand("cam_off", "Tắt camera"),
     BotCommand("arm", "Bật báo động"),
     BotCommand("disarm", "Tắt báo động"),
+    BotCommand("patrol", "Bật/tắt tuần tra tự động"),
+    BotCommand("track", "Bật/tắt tự bám mục tiêu"),
     BotCommand("pan", "Xoay ngang: /pan 120"),
     BotCommand("tilt", "Xoay dọc: /tilt 60"),
     BotCommand("center", "Về giữa"),
@@ -66,7 +70,7 @@ def format_status(st: dict[str, Any]) -> str:
         "🤖 Trạng thái camera giám sát\n"
         f"• Góc: Pan {pan}° | Tilt {tilt}°\n"
         f"• Camera: {cam_line}\n"
-        f"• Báo động: {'BẬT 🛡' if st.get('armed') else 'TẮT'}\n"
+        f"• Báo động: {'BẬT 🛡' if st.get('armed') else 'TẮT'} | Tuần tra: {'BẬT 🔄' if st.get('patrol') else 'TẮT'} | Bám mục tiêu: {'BẬT 🎯' if st.get('tracking') else 'TẮT'}\n"
         f"• Cảm biến PIR: {'ĐANG có chuyển động 🚨' if st.get('motion') else 'yên tĩnh'}\n"
         f"• Tổng số lần chuyển động: {st.get('motionCount', 0)}"
     )
@@ -75,6 +79,8 @@ def format_status(st: dict[str, Any]) -> str:
 def control_keyboard(st: dict[str, Any]) -> InlineKeyboardMarkup:
     cam_label = "📷 Tắt cam" if st.get("camOnPc") else "📷 Bật cam"
     arm_label = "🛡 Tắt báo động" if st.get("armed") else "🛡 Bật báo động"
+    patrol_label = "🔄 Tắt tuần tra" if st.get("patrol") else "🔄 Tuần tra"
+    track_label = "🎯 Tắt bám" if st.get("tracking") else "🎯 Bám mục tiêu"
     return InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("⬆️", callback_data="mv:U")],
@@ -88,6 +94,10 @@ def control_keyboard(st: dict[str, Any]) -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton(cam_label, callback_data="cam"),
                 InlineKeyboardButton(arm_label, callback_data="arm"),
+            ],
+            [
+                InlineKeyboardButton(patrol_label, callback_data="patrol"),
+                InlineKeyboardButton(track_label, callback_data="track"),
             ],
         ]
     )
@@ -120,6 +130,8 @@ class TelegramBot:
             "cam_off": self._cam_off,
             "arm": self._arm,
             "disarm": self._disarm,
+            "patrol": self._patrol,
+            "track": self._track,
             "center": self._center,
             "pan": self._pan,
             "tilt": self._tilt,
@@ -195,6 +207,14 @@ class TelegramBot:
     async def _disarm(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self._run_action(update, self.hub.set_armed, False, ok_text="Đã tắt báo động")
 
+    async def _patrol(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        nxt = not bool(self.hub.status().get("patrol"))
+        await self._run_action(update, self.hub.set_patrol, nxt, ok_text="🔄 Đã bật tuần tra" if nxt else "Đã tắt tuần tra")
+
+    async def _track(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        nxt = not bool(self.hub.tracking_on)
+        await self._run_action(update, self.hub.set_tracking, nxt, ok_text="🎯 Đã bật tự bám mục tiêu" if nxt else "Đã tắt tự bám mục tiêu")
+
     async def _center(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self._run_action(update, self.hub.center, ok_text="🎯 Đã đưa camera về giữa")
 
@@ -233,6 +253,10 @@ class TelegramBot:
             ok, res = await asyncio.to_thread(self.hub.set_camera, not self.hub.camera.is_on)
         elif data == "arm":
             ok, res = await asyncio.to_thread(self.hub.set_armed, not self.hub.status().get("armed"))
+        elif data == "patrol":
+            ok, res = await asyncio.to_thread(self.hub.set_patrol, not self.hub.status().get("patrol"))
+        elif data == "track":
+            ok, res = await asyncio.to_thread(self.hub.set_tracking, not self.hub.tracking_on)
         else:
             ok, res = False, "Nút không hợp lệ"
 

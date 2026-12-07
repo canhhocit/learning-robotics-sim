@@ -42,6 +42,8 @@ class RobotHub:
         self._events: deque[dict[str, Any]] = deque(maxlen=50)
         self._listeners: list[MotionListener] = []
         self._last_motion_seq: int | None = None
+        self.tracking_on = False
+        self._last_track_at = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -78,6 +80,7 @@ class RobotHub:
                     self.log_event("system", f"Đã kết nối ESP32 ({status.get('ip', '?')})")
                 was_online = True
                 self._check_motion(status)
+                self._update_visual_tracking()
             except Exception as exc:  # ESP32 chưa chạy / Wokwi đang dừng
                 with self._state_lock:
                     self._state = {"online": False, "error": str(exc)}
@@ -116,12 +119,36 @@ class RobotHub:
             except Exception:
                 log.exception("Motion listener lỗi")
 
+    def _update_visual_tracking(self) -> None:
+        """Bộ điều khiển P (Visual Servoing): tự xoay servo bám theo vùng chuyển động trên camera."""
+        if not self.tracking_on or not self.camera.is_on:
+            return
+        now = time.monotonic()
+        if now - self._last_track_at < 0.35:
+            return
+        err = self.camera.target_error
+        if err is None:
+            return
+        ex, ey = err
+        deadzone = 0.14
+        kp = 14.0
+        dpan = int(round(kp * ex)) if abs(ex) > deadzone else 0
+        dtilt = int(round(-kp * ey)) if abs(ey) > deadzone else 0
+        if dpan == 0 and dtilt == 0:
+            return
+        dpan = max(-12, min(12, dpan))
+        dtilt = max(-12, min(12, dtilt))
+        self._last_track_at = now
+        self.move(dpan=dpan, dtilt=dtilt)
+
     # ---------------------------------------------------------------- queries
     def status(self) -> dict[str, Any]:
         with self._state_lock:
             status = dict(self._state)
         status["camOnPc"] = self.camera.is_on
         status["cameraSource"] = self.camera.source
+        status["tracking"] = self.tracking_on
+        status["targetError"] = self.camera.target_error
         return status
 
     # ---------------------------------------------------------------- actions
@@ -164,6 +191,23 @@ class RobotHub:
         if ok:
             self.log_event("alarm", "Bật báo động" if on else "Tắt báo động")
         return ok, result
+
+    def set_patrol(self, on: bool) -> tuple[bool, Any]:
+        if on:
+            self.tracking_on = False
+        ok, result = self._call(self.esp.set_patrol, on)
+        if ok:
+            self.log_event("system", "Bật tuần tra tự động" if on else "Tắt tuần tra")
+        return ok, result
+
+    def set_tracking(self, on: bool) -> tuple[bool, Any]:
+        if on and not self.camera.is_on:
+            self.set_camera(True)
+        if on:
+            self._call(self.esp.set_patrol, False)
+        self.tracking_on = on
+        self.log_event("system", "Bật tự bám mục tiêu (OpenCV)" if on else "Tắt tự bám mục tiêu")
+        return True, self.status()
 
     def snapshot(self, reason: str = "manual") -> bytes:
         """Chụp 1 ảnh. Nếu camera đang tắt thì bật tạm, chụp xong tắt lại."""

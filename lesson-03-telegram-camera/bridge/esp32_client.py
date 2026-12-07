@@ -43,3 +43,6 @@ class ESP32Client:
 
     def set_armed(self, on: bool) -> dict[str, Any]:
         return self._get("/api/arm", on=1 if on else 0)
+
+    def set_patrol(self, on: bool) -> dict[str, Any]:
+        return self._get("/api/patrol", on=1 if on else 0)

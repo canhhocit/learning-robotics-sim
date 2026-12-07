@@ -83,6 +83,14 @@ def create_app(hub: RobotHub) -> Flask:
     def api_arm():
         return result(*hub.set_armed(bool(body().get("on"))))
 
+    @app.post("/api/patrol")
+    def api_patrol():
+        return result(*hub.set_patrol(bool(body().get("on"))))
+
+    @app.post("/api/track")
+    def api_track():
+        return result(*hub.set_tracking(bool(body().get("on"))))
+
     @app.post("/api/snapshot")
     def api_snapshot():
         data = hub.snapshot("web")

@@ -91,8 +91,10 @@
 
       <div class="row" style="margin-top:14px">
         <button id="btnArm" style="flex:1">🛡 Báo động</button>
+        <button id="btnPatrol" style="flex:1">🔄 Tuần tra</button>
+        <button id="btnTrack" style="flex:1">🎯 Bám mục tiêu</button>
       </div>
-      <p class="muted" style="margin-top:10px">Mẹo: dùng phím mũi tên để xoay. Trên Wokwi, bấm vào cảm biến PIR để giả lập có người đi qua.</p>
+      <p class="muted" style="margin-top:10px">Mẹo: bật <b>Tuần tra</b> để ESP32 tự quét qua lại (gặp PIR sẽ khóa góc); bật <b>Bám mục tiêu</b> để OpenCV tự xoay servo theo vật chuyển động.</p>
     </section>
   </div>
 
@@ -160,6 +162,12 @@ function render(s){
   const btnArm = $('btnArm');
   btnArm.textContent = state.armed ? '🛡 Tắt báo động' : '🛡 Bật báo động';
   btnArm.className = state.armed ? 'danger' : '';
+  const btnPatrol = $('btnPatrol');
+  btnPatrol.textContent = state.patrol ? '🔄 Tắt tuần tra' : '🔄 Bật tuần tra';
+  btnPatrol.className = state.patrol ? 'on' : '';
+  const btnTrack = $('btnTrack');
+  btnTrack.textContent = state.tracking ? '🎯 Tắt bám' : '🎯 Bám mục tiêu';
+  btnTrack.className = state.tracking ? 'on' : '';
 
   const srcText = {webcam:'webcam laptop', simulated:'hình mô phỏng (không thấy webcam)', off:'đang tắt'};
   $('src').textContent = 'Nguồn: ' + (srcText[state.cameraSource] || '--');
@@ -201,6 +209,8 @@ document.querySelectorAll('[data-move]').forEach((b) => {
 $('btnCenter').addEventListener('click', () => api('/api/center'));
 $('btnCam').addEventListener('click', () => api('/api/camera', {on: !state.camOnPc}));
 $('btnArm').addEventListener('click', () => api('/api/arm', {on: !state.armed}));
+$('btnPatrol').addEventListener('click', () => api('/api/patrol', {on: !state.patrol}));
+$('btnTrack').addEventListener('click', () => api('/api/track', {on: !state.tracking}));
 
 for(const [id, key, label] of [['sPan','pan','lPan'], ['sTilt','tilt','lTilt']]){
   const el = $(id);

@@ -30,8 +30,8 @@ flowchart LR
     Browser["Trình duyệt"] <--> Web
 ```
 
-- **ESP32 ([sketch.ino](./sketch.ino))**: chỉ làm phần "phần cứng": xoay servo mượt từng độ, đọc PIR (chống nhiễu 50 ms), bật LED/còi, hiển thị OLED và mở REST API.
-- **Bridge Python ([bridge/](./bridge))**: giữ webcam, phục vụ Web dashboard, chạy Telegram bot. Cả Web và bot dùng chung một `RobotHub` nên trạng thái luôn khớp nhau.
+- **ESP32 ([sketch.ino](./sketch.ino))**: chỉ làm phần "phần cứng": xoay servo mượt từng độ, chế độ **Tuần tra (`PATROL`)** quét qua lại tự động (khóa góc khi PIR phát hiện người), đọc PIR (chống nhiễu 50 ms), bật LED/còi, hiển thị OLED và mở REST API.
+- **Bridge Python ([bridge/](./bridge))**: giữ webcam, phát hiện vùng chuyển động bằng **OpenCV Frame Differencing**, chạy bộ điều khiển **P-Controller (Visual Servoing)** tự xoay servo bám mục tiêu, phục vụ Web dashboard, chạy Telegram bot. Cả Web và bot dùng chung một `RobotHub` nên trạng thái luôn khớp nhau.
 - **Pan/tilt số (`DIGITAL_PTZ=1`)**: webcam laptop đứng yên, nên bridge cắt một vùng ảnh và dịch theo góc servo. Khi bạn xoay servo trên Wokwi, hình trên Web/Telegram cũng "xoay" theo. Lên mạch thật thì servo xoay camera thật, tắt tùy chọn này đi.
 
 ### 1.1. Phần cứng (Pinout)
@@ -55,6 +55,7 @@ flowchart LR
 | `GET /api/center` | Về giữa (90°, 90°) |
 | `GET /api/cam?on=1` | Bật/tắt đèn REC |
 | `GET /api/arm?on=1` | Bật/tắt báo động |
+| `GET /api/patrol?on=1` | Bật/tắt chế độ tuần tra tự động |
 
 ---
 
@@ -102,6 +103,8 @@ cd lesson-03-telegram-camera\bridge
 | `/photo` | Chụp ảnh gửi về (camera đang tắt thì tự bật tạm rồi tắt lại) |
 | `/cam_on`, `/cam_off` | Bật/tắt camera |
 | `/arm`, `/disarm` | Bật/tắt báo động |
+| `/patrol` | Bật/tắt tuần tra tự động |
+| `/track` | Bật/tắt tự bám mục tiêu (OpenCV Visual Servoing) |
 | `/pan 120`, `/tilt 60` | Xoay tới góc cụ thể |
 | `/center` | Về giữa |
 | `/myid` | Xem chat ID của bạn |
