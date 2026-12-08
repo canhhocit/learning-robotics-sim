@@ -119,6 +119,20 @@
     }
     .log-time { color: var(--muted); margin-right: 6px; }
     .hint { color: var(--muted); font-size: 0.84rem; margin-top: 6px; }
+    .sub-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 12px 0 4px;
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 72px);
+      gap: 6px;
+      justify-content: start;
+      margin-top: 6px;
+    }
   </style>
 </head>
 <body>
@@ -128,6 +142,7 @@
       <span id="bEsp" class="badge">ESP32: ...</span>
       <span id="bMode" class="badge">Chế độ: IDLE</span>
       <span id="bNight" class="badge">Ánh sáng: ...</span>
+      <span id="bPir" class="badge">PIR: Rảnh</span>
       <span id="bDist" class="badge">Sàn: -- cm</span>
       <span id="bLight" class="badge">Đèn sàn: TẮT</span>
     </div>
@@ -139,12 +154,14 @@
         <h2>🗺️ Bản đồ Nhà 2D &amp; Điều hướng A*</h2>
         <canvas id="mapCanvas" width="640" height="480"></canvas>
         <div class="hint" id="uiFeedback">Mẹo: Chọn chế độ click bên dưới để đi tới phòng, đặt Rover vào bất kỳ góc nào, hoặc thả vật cản cho A* tự né!</div>
+        <div class="sub-label">Chế độ click bản đồ</div>
         <div class="btn-row">
           <button id="mNav" class="primary" onclick="setMapMode('nav')">📍 Click đi tới phòng</button>
           <button id="mPos" onclick="setMapMode('set_pos')">🤖 Đặt vị trí Rover</button>
           <button id="mObs" onclick="setMapMode('obstacle')">🧱 Thả/Gỡ vật cản</button>
           <button onclick="post('/api/clear_obstacles')">🧹 Xóa vật cản ảo</button>
         </div>
+        <div class="sub-label">Điều hướng &amp; An toàn</div>
         <div class="btn-row">
           <button class="primary" onclick="post('/api/inspect_all')">🔍 Tuần tra Cả nhà</button>
           <button class="good" onclick="nav('kitchen','ESCORT')">🌙 Dẫn ra Bếp</button>
@@ -152,6 +169,7 @@
           <button onclick="nav('dock','ESCORT')">🏠 Về Trạm</button>
           <button class="danger" onclick="post('/api/stop')">🛑 Dừng khẩn cấp</button>
         </div>
+        <div class="sub-label">Đèn &amp; Tương tác nhanh</div>
         <div class="btn-row">
           <button class="warn" onclick="toggleLight(true)">💡 Bật đèn soi sàn</button>
           <button onclick="toggleLight(false)">🌑 Tắt đèn soi sàn</button>
@@ -160,18 +178,18 @@
       </div>
 
       <div class="card">
-        <h2>Giao tiếp &amp; Format trả lời</h2>
+        <h2>🗣️ Giao tiếp &amp; Format câu trả lời</h2>
         <div class="speech-box">
           <div><b>🤖 Robot hỏi/nói:</b> <span id="robotSpeech">—</span></div>
           <div><b>👤 Người dùng nói:</b> <span id="userSpeech">—</span></div>
-          <div><b>Đc format thành:</b> <span id="formattedIntent" style="color:#86efac;">—</span></div>
+          <div><b>✨ Đã format thành:</b> <span id="formattedIntent" style="color:#86efac;">—</span></div>
         </div>
         <div class="input-row">
-          <input id="voiceSimInput" type="text" placeholder="Speech to voice -> text tele" />
+          <input id="voiceSimInput" type="text" placeholder="Thử câu nói (vd: 'Dẫn bà ra bếp', 'Nhắn con tối nay mẹ ngủ sớm')..." onkeydown="if(event.key==='Enter') sendVoiceSim()" />
           <button class="primary" onclick="sendVoiceSim()">Thử câu nói</button>
         </div>
         <div class="input-row">
-          <input id="familySayInput" type="text" placeholder="text to speech(tele->speaker)" />
+          <input id="familySayInput" type="text" placeholder="Nhắn lời tiếng Việt phát ra loa ở nhà..." onkeydown="if(event.key==='Enter') sendFamilySay()" />
           <button class="good" onclick="sendFamilySay()">🔊 Phát ra loa</button>
         </div>
       </div>
@@ -179,16 +197,26 @@
 
     <div>
       <div class="card cam-wrap">
-        <h2>📷 Camera<span id="camBadge" class="badge" style="font-size:0.78rem; margin-left:6px;">TẮT</span></h2>
+        <h2>📷 Camera <span id="camBadge" class="badge" style="font-size:0.78rem; margin-left:6px;">ĐANG TẮT</span></h2>
         <img id="camImg" src="/stream" alt="Camera Rover" />
         <div class="btn-row">
           <button id="btnCamOn" class="primary" onclick="setCam(true)">📷 Bật Camera</button>
           <button id="btnCamOff" onclick="setCam(false)">🚫 Tắt Camera</button>
+          <button onclick="post('/api/photo')">📸 Chụp ảnh</button>
         </div>
       </div>
 
       <div class="card">
-        <h2>Logs</h2>
+        <h2>🎮 Lái tay Servo (Test Wokwi)</h2>
+        <div class="dpad">
+          <div></div><button onclick="drive('FWD')">⬆️</button><div></div>
+          <button onclick="drive('LEFT')">⬅️</button><button class="danger" onclick="drive('STOP')">⏹️</button><button onclick="drive('RIGHT')">➡️</button>
+          <div></div><button onclick="drive('REV')">⬇️</button><div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📜 Nhật ký hoạt động</h2>
         <div id="logList" class="log-list"></div>
       </div>
     </div>
@@ -239,6 +267,7 @@
     function nav(room, mode) { post('/api/navigate', { room, mode }); }
     function toggleLight(on) { post('/api/light', { on }); }
     function setCam(on) { post('/api/camera', { on }); }
+    function drive(cmd) { post('/api/drive', { cmd }); }
 
     async function sendVoiceSim() {
       const inp = document.getElementById('voiceSimInput');
@@ -385,6 +414,11 @@
         const isNight = st.esp && st.esp.isNight;
         bNight.textContent = (isNight ? '🌙 Ban đêm' : '☀️ Ban ngày') + ` (LDR ${st.esp?.ldrRaw ?? 0})`;
         bNight.className = 'badge ' + (isNight ? 'warn' : '');
+
+        const bPir = document.getElementById('bPir');
+        const pirOn = st.esp && st.esp.pir;
+        bPir.textContent = pirOn ? '🚶 PIR: Có người' : 'PIR: Rảnh';
+        bPir.className = 'badge ' + (pirOn ? 'warn' : '');
 
         const bDist = document.getElementById('bDist');
         bDist.textContent = `Sàn: ${st.esp?.distanceCm ?? '--'} cm`;

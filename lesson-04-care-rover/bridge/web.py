@@ -21,7 +21,10 @@ def create_web_app(hub: RoverHub) -> Flask:
         room = data.get("room", "kitchen")
         mode = data.get("mode", "ESCORT")
         ok = hub.navigate_to(room, mode=mode, source="Web")
-        return jsonify({"ok": ok})
+        return jsonify({
+            "ok": ok,
+            "msg": f"Đang chạy tới {room} ({mode})" if ok else "Không tìm được đường tới phòng này (có thể bị bịt lối)!",
+        })
 
     @app.post("/api/inspect_all")
     def api_inspect_all():
@@ -36,19 +39,35 @@ def create_web_app(hub: RoverHub) -> Flask:
     @app.post("/api/set_pos")
     def api_set_pos():
         data = request.get_json(silent=True) or {}
-        ok = hub.set_rover_pos(int(data.get("x", 0)), int(data.get("y", 0)))
-        return jsonify({"ok": ok})
+        x, y = int(data.get("x", 0)), int(data.get("y", 0))
+        ok = hub.set_rover_pos(x, y)
+        return jsonify({"ok": ok, "msg": f"Đã đặt Rover tại ({x}, {y})" if ok else "Không thể đặt lên tường hoặc vật cản!"})
 
     @app.post("/api/toggle_obstacle")
     def api_toggle_obstacle():
         data = request.get_json(silent=True) or {}
-        ok = hub.toggle_obstacle_cell(int(data.get("x", 0)), int(data.get("y", 0)))
-        return jsonify({"ok": ok})
+        x, y = int(data.get("x", 0)), int(data.get("y", 0))
+        ok = hub.toggle_obstacle_cell(x, y)
+        return jsonify({"ok": ok, "msg": f"Đã cập nhật vật cản tại ({x}, {y})" if ok else "Không thể đặt vật cản lên tường hoặc vị trí Rover!"})
 
     @app.post("/api/clear_obstacles")
     def api_clear_obstacles():
         hub.clear_obstacles()
-        return jsonify({"ok": True})
+        return jsonify({"ok": True, "msg": "Đã xóa toàn bộ vật cản ảo."})
+
+    @app.post("/api/drive")
+    def api_drive():
+        data = request.get_json(silent=True) or {}
+        cmd = str(data.get("cmd", "STOP")).upper()
+        if cmd not in ("FWD", "REV", "LEFT", "RIGHT", "STOP"):
+            return jsonify({"ok": False, "msg": "Lệnh lái không hợp lệ"}), 400
+        hub._async_esp(lambda: hub.esp.drive(cmd))
+        return jsonify({"ok": True, "msg": f"Lệnh lái: {cmd}"})
+
+    @app.post("/api/photo")
+    def api_photo():
+        photo = hub.take_photo("Web")
+        return jsonify({"ok": bool(photo), "msg": "Đã chụp & lưu ảnh vào snapshots/" if photo else "Chụp ảnh thất bại!"})
 
     @app.post("/api/light")
     def api_light():
