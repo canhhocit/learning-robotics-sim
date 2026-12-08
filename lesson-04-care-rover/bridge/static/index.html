@@ -144,6 +144,7 @@
       <span id="bNight" class="badge">Ánh sáng: ...</span>
       <span id="bPir" class="badge">PIR: Rảnh</span>
       <span id="bDist" class="badge">Sàn: -- cm</span>
+      <span id="bImu" class="badge">IMU: 0° | Enc: 0</span>
       <span id="bLight" class="badge">Đèn sàn: TẮT</span>
     </div>
   </header>
@@ -151,17 +152,28 @@
   <div class="grid">
     <div>
       <div class="card">
-        <h2>🗺️ Bản đồ Nhà 2D &amp; Điều hướng A*</h2>
+        <h2>🗺️ Bản đồ Hành trình &amp; Định vị Robot <span id="posBadge" class="badge" style="font-size:0.78rem; margin-left:6px;">Vị trí (2, 7) | Đông</span></h2>
         <canvas id="mapCanvas" width="640" height="480"></canvas>
-        <div class="hint" id="uiFeedback">Mẹo: Chọn chế độ click bên dưới để đi tới phòng, đặt Rover vào bất kỳ góc nào, hoặc thả vật cản cho A* tự né!</div>
-        <div class="sub-label">Chế độ click bản đồ</div>
-        <div class="btn-row">
-          <button id="mNav" class="primary" onclick="setMapMode('nav')">📍 Click đi tới phòng</button>
-          <button id="mPos" onclick="setMapMode('set_pos')">🤖 Đặt vị trí Rover</button>
-          <button id="mObs" onclick="setMapMode('obstacle')">🧱 Thả/Gỡ vật cản</button>
-          <button onclick="post('/api/clear_obstacles')">🧹 Xóa vật cản ảo</button>
-        </div>
-        <div class="sub-label">Điều hướng &amp; An toàn</div>
+        <div class="hint" id="uiFeedback">Mẹo: Chọn chế độ click bên dưới để đi tới phòng, đặt robot vào bất kỳ góc nào, hoặc thả vật cản cho A* tự né!</div>
+        <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; margin-top:8px;">
+          <div>
+            <div class="sub-label" style="margin-top:4px;">🎮 Di chuyển trên bản đồ</div>
+            <div class="dpad">
+              <div></div><button onclick="drive('FWD')" title="Tiến">⬆️</button><div></div>
+              <button onclick="drive('LEFT')" title="Xoay trái">⬅️</button><button class="danger" onclick="drive('STOP')" title="Dừng">⏹️</button><button onclick="drive('RIGHT')" title="Xoay phải">➡️</button>
+              <div></div><button onclick="drive('REV')" title="Lùi">⬇️</button><div></div>
+            </div>
+          </div>
+          <div style="flex:1; min-width:260px;">
+            <div class="sub-label" style="margin-top:4px;">Chế độ click bản đồ</div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button id="mNav" class="primary" onclick="setMapMode('nav')">📍 Click đi tới phòng</button>
+              <button id="mPos" onclick="setMapMode('set_pos')">🤖 Đặt vị trí robot</button>
+              <button id="mObs" onclick="setMapMode('obstacle')">🧱 Thả/Gỡ vật cản</button>
+              <button onclick="post('/api/clear_obstacles')">🧹 Xóa vật cản ảo</button>
+              <button onclick="post('/api/clear_trail')">〰️ Xóa vệt đi</button>
+            </div>
+        <div class="sub-label">Điều khiển nhanh</div>
         <div class="btn-row">
           <button class="primary" onclick="post('/api/inspect_all')">🔍 Tuần tra Cả nhà</button>
           <button class="good" onclick="nav('kitchen','ESCORT')">🌙 Dẫn ra Bếp</button>
@@ -171,9 +183,10 @@
         </div>
         <div class="sub-label">Đèn &amp; Tương tác nhanh</div>
         <div class="btn-row">
-          <button class="warn" onclick="toggleLight(true)">💡 Bật đèn soi sàn</button>
-          <button onclick="toggleLight(false)">🌑 Tắt đèn soi sàn</button>
+          <button id="btnLightToggle" class="warn" onclick="toggleLight()">💡 Bật đèn soi sàn</button>
           <button onclick="post('/api/listen_now')">🎤 Giả lập PIR Ban đêm (Hỏi &amp; Nghe)</button>
+        </div>
+          </div>
         </div>
       </div>
 
@@ -185,7 +198,7 @@
           <div><b>✨ Đã format thành:</b> <span id="formattedIntent" style="color:#86efac;">—</span></div>
         </div>
         <div class="input-row">
-          <input id="voiceSimInput" type="text" placeholder="Thử câu nói (vd: 'Dẫn bà ra bếp', 'Nhắn con tối nay mẹ ngủ sớm')..." onkeydown="if(event.key==='Enter') sendVoiceSim()" />
+          <input id="voiceSimInput" type="text" placeholder="Thử câu nói " onkeydown="if(event.key==='Enter') sendVoiceSim()" />
           <button class="primary" onclick="sendVoiceSim()">Thử câu nói</button>
         </div>
         <div class="input-row">
@@ -198,20 +211,15 @@
     <div>
       <div class="card cam-wrap">
         <h2>📷 Camera <span id="camBadge" class="badge" style="font-size:0.78rem; margin-left:6px;">ĐANG TẮT</span></h2>
-        <img id="camImg" src="/stream" alt="Camera Rover" />
+        <img id="camImg" src="/frame.jpg" alt="Camera Rover" />
         <div class="btn-row">
-          <button id="btnCamOn" class="primary" onclick="setCam(true)">📷 Bật Camera</button>
-          <button id="btnCamOff" onclick="setCam(false)">🚫 Tắt Camera</button>
-          <button onclick="post('/api/photo')">📸 Chụp ảnh</button>
+          <button id="btnCamToggle" class="primary" onclick="toggleCam()">📷 Bật Camera</button>
+          <button onclick="takePhoto()">📸 Chụp ảnh</button>
         </div>
-      </div>
-
-      <div class="card">
-        <h2>🎮 Lái tay Servo (Test Wokwi)</h2>
-        <div class="dpad">
-          <div></div><button onclick="drive('FWD')">⬆️</button><div></div>
-          <button onclick="drive('LEFT')">⬅️</button><button class="danger" onclick="drive('STOP')">⏹️</button><button onclick="drive('RIGHT')">➡️</button>
-          <div></div><button onclick="drive('REV')">⬇️</button><div></div>
+        <div id="snapStatus" class="hint"></div>
+        <div id="snapWrap" style="display:none; margin-top:8px;">
+          <img id="snapImg" src="" alt="Ảnh vừa chụp" style="max-height:160px; object-fit:contain;" />
+          <div class="hint"><a id="snapLink" href="#" target="_blank" style="color:var(--accent);">Mở / Tải ảnh vừa chụp</a></div>
         </div>
       </div>
 
@@ -265,9 +273,35 @@
     }
 
     function nav(room, mode) { post('/api/navigate', { room, mode }); }
-    function toggleLight(on) { post('/api/light', { on }); }
-    function setCam(on) { post('/api/camera', { on }); }
+    function toggleLight() {
+      const curr = !!(latestState && latestState.esp && latestState.esp.lightOn);
+      post('/api/light', { on: !curr });
+    }
+    function toggleCam() {
+      const curr = !!(latestState && latestState.camActive);
+      post('/api/camera', { on: !curr });
+    }
     function drive(cmd) { post('/api/drive', { cmd }); }
+
+    async function takePhoto() {
+      const stEl = document.getElementById('snapStatus');
+      stEl.textContent = 'Đang chụp ảnh...';
+      try {
+        const res = await fetch('/api/photo', { method: 'POST' });
+        const data = await res.json();
+        stEl.textContent = data.msg || '';
+        stEl.style.color = data.ok ? '#86efac' : '#fca5a5';
+        if (data.ok && data.url) {
+          document.getElementById('snapWrap').style.display = 'block';
+          document.getElementById('snapImg').src = data.url + '?t=' + Date.now();
+          document.getElementById('snapLink').href = data.url;
+        }
+      } catch (e) {
+        stEl.textContent = 'Lỗi khi chụp ảnh!';
+        stEl.style.color = '#fca5a5';
+      }
+      refresh();
+    }
 
     async function sendVoiceSim() {
       const inp = document.getElementById('voiceSimInput');
@@ -342,6 +376,18 @@
         }
       }
 
+      // Vệt hành trình đã đi (Breadcrumb Trail)
+      if (st.trail && st.trail.length > 1) {
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.55)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo((st.trail[0][0] + 0.5) * cw, (st.trail[0][1] + 0.5) * ch);
+        for (let i = 1; i < st.trail.length; i++) {
+          ctx.lineTo((st.trail[i][0] + 0.5) * cw, (st.trail[i][1] + 0.5) * ch);
+        }
+        ctx.stroke();
+      }
+
       // Đường đi A*
       if (st.path && st.path.length > 0) {
         ctx.strokeStyle = '#38bdf8';
@@ -380,6 +426,16 @@
         ctx.arc(px, py, cw * 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Nón quét cảm biến siêu âm HC-SR04 theo hướng đầu xe
+      const angMap = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 };
+      const ang = angMap[st.heading] ?? 0;
+      ctx.fillStyle = (st.esp && st.esp.obstacle) ? 'rgba(239, 68, 68, 0.25)' : 'rgba(56, 189, 248, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.arc(px, py, cw * 1.55, ang - 0.42, ang + 0.42);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = (st.esp && st.esp.obstacle) ? '#ef4444' : '#38bdf8';
       ctx.beginPath();
       ctx.arc(px, py, 11, 0, Math.PI * 2);
@@ -424,15 +480,27 @@
         bDist.textContent = `Sàn: ${st.esp?.distanceCm ?? '--'} cm`;
         bDist.className = 'badge ' + (st.esp?.obstacle ? 'bad' : 'ok');
 
+        const bImu = document.getElementById('bImu');
+        bImu.textContent = `IMU: ${st.esp?.imuYawDeg ?? 0}° | Enc: ${st.esp?.encoderTicks ?? 0}`;
+
         const bLight = document.getElementById('bLight');
-        bLight.textContent = 'Đèn sàn: ' + (st.esp?.lightOn ? 'BẬT' : 'TẮT');
-        bLight.className = 'badge ' + (st.esp?.lightOn ? 'warn' : '');
+        const lightOn = !!(st.esp && st.esp.lightOn);
+        bLight.textContent = 'Đèn sàn: ' + (lightOn ? 'BẬT' : 'TẮT');
+        bLight.className = 'badge ' + (lightOn ? 'warn' : '');
+        const btnLight = document.getElementById('btnLightToggle');
+        btnLight.textContent = lightOn ? '🌑 Tắt đèn soi sàn' : '💡 Bật đèn soi sàn';
+        btnLight.className = lightOn ? '' : 'warn';
 
         const camBadge = document.getElementById('camBadge');
         camBadge.textContent = st.camActive ? 'ĐANG BẬT' : 'ĐANG TẮT';
         camBadge.className = 'badge ' + (st.camActive ? 'ok' : '');
-        document.getElementById('btnCamOn').className = st.camActive ? 'good' : 'primary';
-        document.getElementById('btnCamOff').className = st.camActive ? '' : 'warn';
+        const btnCam = document.getElementById('btnCamToggle');
+        btnCam.textContent = st.camActive ? '🚫 Tắt Camera' : '📷 Bật Camera';
+        btnCam.className = st.camActive ? 'danger' : 'primary';
+
+        const dirVn = { N: 'Bắc', E: 'Đông', S: 'Nam', W: 'Tây' };
+        document.getElementById('posBadge').textContent =
+          `Vị trí (${st.pos[0]}, ${st.pos[1]}) | Hướng ${dirVn[st.heading] || st.heading} | ${st.trail?.length || 1} điểm`;
 
         document.getElementById('robotSpeech').textContent = st.lastRobotSpeech || '—';
         document.getElementById('userSpeech').textContent = st.lastUserSpeech || '—';
@@ -453,6 +521,15 @@
 
     refresh();
     setInterval(refresh, 300);
+
+    // Tự động tải frame camera mới liên tục, tự hồi phục nếu app.py khởi động lại
+    const camImg = document.getElementById('camImg');
+    function nextFrame() {
+      camImg.src = '/frame.jpg?t=' + Date.now();
+    }
+    camImg.onload = () => setTimeout(nextFrame, 100);
+    camImg.onerror = () => setTimeout(nextFrame, 600);
+    nextFrame();
   </script>
 </body>
 </html>

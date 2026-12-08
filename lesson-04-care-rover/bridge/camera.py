@@ -1,10 +1,17 @@
 import os
 import threading
 import time
+import unicodedata
 from datetime import datetime
 
 import cv2
 import numpy as np
+
+
+def _to_ascii(text: str) -> str:
+    text = text.replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in nfkd if not unicodedata.combining(c))
 
 
 class CameraManager:
@@ -33,6 +40,7 @@ class CameraManager:
             if cap is not None and cap.isOpened():
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                cap.read()  # warm-up frame cho DSHOW
                 self._cap = cap
                 self._using_mock = False
             else:
@@ -93,7 +101,7 @@ class CameraManager:
             cv2.rectangle(frame, (0, 0), (frame.shape[1], 32), (15, 20, 30), -1)
             header = f"CareRover | {ts}"
             if label:
-                header += f" | {label}"
+                header += f" | {_to_ascii(label)}"
             cv2.putText(
                 frame,
                 header,

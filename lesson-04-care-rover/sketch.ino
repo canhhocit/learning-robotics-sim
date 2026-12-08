@@ -71,6 +71,12 @@ bool isNight = false;
 
 bool lightOn = false;
 
+// IMU MPU6050 (I2C 0x68) & Encoder ảo tích lũy theo chuyển động Servo
+float         imuYawDeg     = 0.0f;
+unsigned long lastImuMs     = 0;
+long          encoderTicks  = 0;
+unsigned long lastEncMs     = 0;
+
 String oledFace = "idle";
 String oledText = "SAN SANG";
 
@@ -203,7 +209,32 @@ void updateSensors(unsigned long now) {
   updateButton(btnInspect, now);
   updateButton(btnEscort, now);
 
-  // 5. Tắt Buzzer khi hết thời gian
+  // 5. Đọc IMU MPU6050 (Gyro Z) mỗi 50 ms để tính góc quay Yaw
+  if (now - lastImuMs >= 50) {
+    float dt = (now - lastImuMs) / 1000.0f;
+    lastImuMs = now;
+    Wire.beginTransmission(0x68);
+    Wire.write(0x47); // GYRO_ZOUT_H
+    if (Wire.endTransmission(false) == 0 && Wire.requestFrom((uint8_t)0x68, (uint8_t)2) == 2) {
+      int16_t gzRaw = (Wire.read() << 8) | Wire.read();
+      float gzDegPerSec = gzRaw / 131.0f;
+      if (fabs(gzDegPerSec) > 1.5f) {
+        imuYawDeg += gzDegPerSec * dt;
+        while (imuYawDeg >= 360.0f) imuYawDeg -= 360.0f;
+        while (imuYawDeg < 0.0f) imuYawDeg += 360.0f;
+      }
+    }
+  }
+
+  // 6. Đếm xung Encoder ảo theo trạng thái chạy bánh xe (mỗi 100 ms)
+  if (now - lastEncMs >= 100) {
+    lastEncMs = now;
+    if (!obstacleStop && (driveCmd == "FWD" || driveCmd == "REV")) {
+      encoderTicks += (driveCmd == "FWD") ? 4 : -4;
+    }
+  }
+
+  // 7. Tắt Buzzer khi hết thời gian
   if (buzzerActive && (long)(now - buzzerOffMs) >= 0) {
     noTone(PIN_BUZZER);
     buzzerActive = false;
@@ -331,6 +362,8 @@ void sendStatusJson() {
   json += "\"statusText\":\"" + jsonEscape(oledText) + "\",";
   json += "\"btnInspectSeq\":" + String(btnInspect.seq) + ",";
   json += "\"btnEscortSeq\":" + String(btnEscort.seq) + ",";
+  json += "\"imuYawDeg\":" + String(imuYawDeg, 1) + ",";
+  json += "\"encoderTicks\":" + String(encoderTicks) + ",";
   json += "\"uptimeMs\":" + String(millis());
   json += "}";
   server.send(200, "application/json", json);
@@ -398,6 +431,12 @@ void setup() {
   applyMotors("STOP");
 
   Wire.begin(21, 22);
+  // Đánh thức MPU6050 tại địa chỉ I2C 0x68
+  Wire.beginTransmission(0x68);
+  Wire.write(0x6B);
+  Wire.write(0);
+  Wire.endTransmission(true);
+
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     Serial.println("OLED init failed!");
   } else {

@@ -34,7 +34,7 @@ class RoverHub:
         self.esp = esp
         self.cam = cam
         self.voice = voice
-        self.snapshots_dir = snapshots_dir
+        self.snapshots_dir = os.path.abspath(snapshots_dir)
         os.makedirs(self.snapshots_dir, exist_ok=True)
 
         self.proactive_night_ask = proactive_night_ask
@@ -77,6 +77,7 @@ class RoverHub:
         self.mission_queue: list[tuple[str, str]] = []  # [(mode, room_key), ...]
         self.current_path: list[tuple[int, int]] = []
         self.dynamic_blocked: set[tuple[int, int]] = set()
+        self.trail: list[tuple[int, int]] = [self.pos]
         self._last_step_ts = 0.0
         self._last_obstacle_warn_ts = 0.0
 
@@ -84,6 +85,7 @@ class RoverHub:
         self.last_robot_speech = "Xin chào, robot đã sẵn sàng hỗ trợ gia đình."
         self.last_user_speech = ""
         self.last_formatted_intent = ""
+        self.last_photo_name = ""
         self.events: list[dict] = []
 
         # Callback gửi thông báo lên Telegram
@@ -227,7 +229,7 @@ class RoverHub:
                 self._log_event("proactive", "Ban đêm thấy người dậy (PIR+LDR) -> Chủ động hỏi nhẹ")
             else:
                 self._safe_esp(lambda: self.esp.beep(70, 1600))
-                prompt = "Chào mọi người, có ai cần con kiểm tra cửa hay gửi lời nhắn gì không ạ?"
+                prompt = "Cần giúp gì không ạ?"
                 self._log_event("proactive", "Phát hiện người đi ngang (PIR) -> Chủ động hỏi")
 
             self._say(prompt, face="listening", oled_text="DANG LANG NGHE...", blocking=True)
@@ -349,6 +351,9 @@ class RoverHub:
             return False
         with self._lock:
             self.pos = (x, y)
+            self.trail.append(self.pos)
+            if len(self.trail) > 120:
+                self.trail = self.trail[-120:]
             if self.mode in ("INSPECT", "ESCORT") and self.target_room:
                 wp = ROOM_WAYPOINTS[self.target_room]
                 path = find_astar_path(self.pos, (wp.x, wp.y), self.dynamic_blocked)
@@ -377,6 +382,56 @@ class RoverHub:
                 self.current_path = path[1:] if path else []
         self._log_event("obstacle", f"{'Thả' if added else 'Gỡ'} vật cản ảo tại ({x}, {y})")
         return True
+
+    def clear_trail(self) -> None:
+        with self._lock:
+            self.trail = [self.pos]
+        self._log_event("nav", "Đã xóa vệt hành trình trên bản đồ")
+
+    def manual_drive(self, cmd: str) -> tuple[bool, str]:
+        cmd = cmd.upper()
+        if cmd not in ("FWD", "REV", "LEFT", "RIGHT", "STOP"):
+            return False, "Lệnh lái không hợp lệ"
+
+        self._async_esp(lambda: self.esp.drive(cmd))
+
+        if cmd == "STOP":
+            self.stop_robot()
+            return True, "Đã dừng Rover"
+
+        order = ["N", "E", "S", "W"]
+        deltas = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
+
+        with self._lock:
+            self.mode = "MANUAL"
+            self.target_room = None
+            self.mission_queue = []
+            self.current_path = []
+
+            if cmd == "LEFT":
+                self.heading = order[(order.index(self.heading) - 1) % 4]
+                return True, f"Xoay trái -> hướng {self.heading}"
+            if cmd == "RIGHT":
+                self.heading = order[(order.index(self.heading) + 1) % 4]
+                return True, f"Xoay phải -> hướng {self.heading}"
+
+            if cmd == "FWD" and bool(self.esp_state.get("obstacle", False)):
+                return False, "Phía trước có vật cản HC-SR04, không thể tiến!"
+
+            dx, dy = deltas[self.heading]
+            if cmd == "REV":
+                dx, dy = -dx, -dy
+            nx, ny = self.pos[0] + dx, self.pos[1] + dy
+            if not (0 <= nx < GRID_WIDTH and 0 <= ny < GRID_HEIGHT):
+                return False, "Chạm tường biên bản đồ!"
+            if HOUSE_GRID[ny][nx] == 1 or (nx, ny) in self.dynamic_blocked:
+                return False, "Phía trước là tường hoặc vật cản!"
+
+            self.pos = (nx, ny)
+            self.trail.append(self.pos)
+            if len(self.trail) > 120:
+                self.trail = self.trail[-120:]
+            return True, f"Di chuyển tới ({nx}, {ny}) | Hướng {self.heading}"
 
     def clear_obstacles(self) -> None:
         with self._lock:
@@ -436,6 +491,9 @@ class RoverHub:
                         self.heading = new_heading
                         if cmd == "FWD":
                             self.pos = nxt
+                            self.trail.append(self.pos)
+                            if len(self.trail) > 120:
+                                self.trail = self.trail[-120:]
                             if self.current_path:
                                 self.current_path.pop(0)
                     # Khi đã tới đích
@@ -491,7 +549,9 @@ class RoverHub:
             fname = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{source.lower()}.jpg"
             with open(os.path.join(self.snapshots_dir, fname), "wb") as f:
                 f.write(photo)
-            self._log_event("photo", f"Đã chụp ảnh từ {source}")
+            with self._lock:
+                self.last_photo_name = fname
+            self._log_event("photo", f"Đã chụp ảnh từ {source}: {fname}")
         return photo
 
     def get_snapshot_state(self) -> dict:
@@ -504,6 +564,7 @@ class RoverHub:
                 "mode": self.mode,
                 "targetRoom": self.target_room,
                 "path": [list(p) for p in self.current_path],
+                "trail": [list(p) for p in self.trail],
                 "blocked": [list(p) for p in self.dynamic_blocked],
                 "grid": HOUSE_GRID,
                 "rooms": {
@@ -514,5 +575,6 @@ class RoverHub:
                 "lastRobotSpeech": self.last_robot_speech,
                 "lastUserSpeech": self.last_user_speech,
                 "lastFormattedIntent": self.last_formatted_intent,
+                "lastPhotoUrl": f"/snapshots/{self.last_photo_name}" if self.last_photo_name else "",
                 "events": self.events,
             }

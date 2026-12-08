@@ -117,6 +117,12 @@ sequenceDiagram
 | LED soi sàn dịu | `GPIO 26` | Qua điện trở `220Ω`, bật khi dẫn đường hoặc ban đêm |
 | Còi `Buzzer` | `GPIO 25` | Kêu bíp ngắn khi bấm nút, bắt đầu nghe mic, hoặc gặp vật cản |
 | OLED `SSD1306` | `SDA 21` / `SCL 22` | I2C `0x3C`, hiển thị mặt biểu cảm, `NGAY/DEM`, khoảng cách `cm`, IP |
+| IMU `MPU6050` | `SDA 21` / `SCL 22` | I2C `0x68`, đo góc xoay `Yaw (Gyro Z)` thực tế (tích hợp trên Wokwi) |
+
+> [!NOTE]
+> **Nâng cấp định vị khi ráp xe thật ngoài đời:**
+> - **`MPU6050`** đã được gắn sẵn lên sơ đồ [diagram.json](./diagram.json) dùng chung bus I2C `21/22` (bạn có thể bấm vào `imu1` trên Wokwi để kéo thanh trượt Gyro Z và xem `IMU` nhảy góc trên Web).
+> - Khi ráp xe thật, gắn thêm **2x Encoder bánh xe (`LM393` + đĩa đục lỗ)** để đếm chính xác quãng đường lăn (trên Wokwi hiện đang mô phỏng biến `encoderTicks`) và tùy chọn **Mini Lidar 2D** nếu muốn tự quét vẽ tường.
 
 > [!TIP]
 > **Cách kéo cảm biến trên Wokwi khi test:**

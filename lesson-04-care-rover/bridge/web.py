@@ -1,5 +1,5 @@
 import time
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 
 from hub import RoverHub
 
@@ -55,19 +55,31 @@ def create_web_app(hub: RoverHub) -> Flask:
         hub.clear_obstacles()
         return jsonify({"ok": True, "msg": "Đã xóa toàn bộ vật cản ảo."})
 
+    @app.post("/api/clear_trail")
+    def api_clear_trail():
+        hub.clear_trail()
+        return jsonify({"ok": True, "msg": "Đã xóa vệt hành trình."})
+
     @app.post("/api/drive")
     def api_drive():
         data = request.get_json(silent=True) or {}
         cmd = str(data.get("cmd", "STOP")).upper()
-        if cmd not in ("FWD", "REV", "LEFT", "RIGHT", "STOP"):
-            return jsonify({"ok": False, "msg": "Lệnh lái không hợp lệ"}), 400
-        hub._async_esp(lambda: hub.esp.drive(cmd))
-        return jsonify({"ok": True, "msg": f"Lệnh lái: {cmd}"})
+        ok, msg = hub.manual_drive(cmd)
+        return jsonify({"ok": ok, "msg": msg})
 
     @app.post("/api/photo")
     def api_photo():
         photo = hub.take_photo("Web")
-        return jsonify({"ok": bool(photo), "msg": "Đã chụp & lưu ảnh vào snapshots/" if photo else "Chụp ảnh thất bại!"})
+        fname = hub.last_photo_name
+        return jsonify({
+            "ok": bool(photo),
+            "url": f"/snapshots/{fname}" if photo and fname else "",
+            "msg": f"Đã chụp & lưu: {fname}" if photo else "Chụp ảnh thất bại!",
+        })
+
+    @app.get("/snapshots/<path:filename>")
+    def serve_snapshot(filename: str):
+        return send_from_directory(hub.snapshots_dir, filename)
 
     @app.post("/api/light")
     def api_light():

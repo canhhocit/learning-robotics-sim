@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import unicodedata
 from dataclasses import dataclass
 
@@ -31,8 +32,13 @@ class ParsedIntent:
 
 
 def _strip_accents(text: str) -> str:
+    text = text.replace("đ", "d").replace("Đ", "D")
     nfkd = unicodedata.normalize("NFKD", text)
     return "".join(c for c in nfkd if not unicodedata.combining(c)).lower()
+
+
+def _has_kw(norm: str, keywords: tuple[str, ...]) -> bool:
+    return any(re.search(rf"\b{re.escape(k)}\b", norm) for k in keywords)
 
 
 def format_and_parse_utterance(raw_text: str) -> ParsedIntent:
@@ -43,18 +49,18 @@ def format_and_parse_utterance(raw_text: str) -> ParsedIntent:
     cleaned = re.sub(r"\s+", " ", raw_text).strip()
     norm = _strip_accents(cleaned)
 
-    # Xác định phòng nếu có nhắc tới
+    # Xác định phòng theo đúng từ khóa nguyên từ (ưu tiên cụm từ dài trước)
     room = None
     room_label = ""
-    if any(k in norm for k in ("bep", "nau", "nuoc", "an")):
-        room, room_label = "kitchen", "Nhà bếp"
-    elif any(k in norm for k in ("cua chinh", "cong", "khoa cua", "cua ra vao", "cua")):
-        room, room_label = "front_door", "Cửa chính"
-    elif any(k in norm for k in ("ban cong", "cua so", "phoi do")):
+    if _has_kw(norm, ("ban cong", "phoi do")):
         room, room_label = "balcony", "Ban công"
-    elif any(k in norm for k in ("phong ngu", "giuong", "ngu")):
+    elif _has_kw(norm, ("nha bep", "bep", "nau an", "an uong", "uong nuoc", "lay nuoc")):
+        room, room_label = "kitchen", "Nhà bếp"
+    elif _has_kw(norm, ("cua chinh", "khoa cua", "cua ra vao", "cong", "cua")):
+        room, room_label = "front_door", "Cửa chính"
+    elif _has_kw(norm, ("phong ngu", "giuong", "di ngu")):
         room, room_label = "bedroom", "Phòng ngủ"
-    elif any(k in norm for k in ("tram", "phong khach", "ve cho")):
+    elif _has_kw(norm, ("tram sac", "tram", "phong khach", "ve cho")):
         room, room_label = "dock", "Trạm sạc (Phòng khách)"
 
     # 1. Dừng khẩn cấp / không cần nữa
@@ -154,7 +160,7 @@ class VoiceAssistant:
                 pygame.mixer.music.load(tmp_path)
                 pygame.mixer.music.play()
                 while pygame.mixer.music.get_busy():
-                    pygame.time.wait(80)
+                    time.sleep(0.08)
                 pygame.mixer.music.unload()
             except Exception:
                 pass
