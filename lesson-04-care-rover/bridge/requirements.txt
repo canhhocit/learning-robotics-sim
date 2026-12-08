@@ -1,0 +1,9 @@
+flask>=3.0
+requests>=2.31
+numpy>=1.24
+opencv-python>=4.8
+python-dotenv>=1.0
+python-telegram-bot>=21.0,<23
+edge-tts>=6.1
+pygame>=2.5
+SpeechRecognition>=3.10

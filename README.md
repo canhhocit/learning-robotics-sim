@@ -7,9 +7,12 @@ Dự án học thực hành Robotics nhúng bằng **ESP32** trên trình mô ph
 | Bài | Chủ đề | Linh kiện mô phỏng | Kiến thức trọng tâm | Trạng thái |
 | :--- | :--- | :--- | :--- | :--- |
 | [Bài 1](lesson-01-obstacle-avoidance/README.md) | Xe tự hành tránh vật cản | ESP32, HC-SR04, OLED SSD1306, 2 Servo, 2 LED | Non-blocking `millis()`, lọc nhiễu siêu âm, Finite State Machine (FSM), I2C | Sẵn sàng |
-| Bài 2 | Đọc góc nghiêng với IMU | ESP32, MPU6050, OLED SSD1306 | Đọc I2C MPU6050, bộ lọc Complementary Filter tính Pitch/Roll | Kế tiếp |
-| Bài 3 | Điều khiển PID giữ cân bằng | ESP32, MPU6050, Stepper/Servo | Vòng lặp PID (P, I, D), chống tích phân bão hòa (Anti-windup), tinh chỉnh hệ số | Kế tiếp |
-| Bài 4 | Kết hợp cảm biến & Telemetry | ESP32, MPU6050, HC-SR04, Wi-Fi/Web | Hợp nhất dữ liệu cảm biến, giám sát từ xa | Kế tiếp |
+| [Bài 2](lesson-02-mission-planner/README.md) | Xe tự hành theo Lộ trình & Bản đồ 2D | ESP32, HC-SR04, OLED SSD1306, 2 Servo, Buzzer | Hàng đợi nhiệm vụ (Mission Queue), Dead Reckoning 2D, HTML5 Canvas | Sẵn sàng |
+| [Bài 3](lesson-03-telegram-camera/README.md) | Camera giám sát xoay 2 trục + OpenCV + Telegram | ESP32, 2 Servo Pan/Tilt, PIR, OLED, Buzzer, LED | HTTP REST API, Python Bridge, OpenCV Frame Differencing & P-Controller, Telegram Bot | Sẵn sàng |
+| [Bài 4](lesson-04-care-rover/README.md) | Mini Care & Safety Rover (Đa thế hệ) | ESP32, 2 Servo, HC-SR04, PIR, LDR, 2 Nút bấm, OLED, LED, Buzzer | Điều hướng A\* bản đồ nhà, Tự động hỏi ban đêm & im lặng thông minh, TTS/STT tiếng Việt, Telegram | Sẵn sàng |
+
+## Cách chạy nhanh Python Bridge (từ Bài 3 trở đi)
+Double-click vào file [`start.bat`](start.bat) ở thư mục gốc để chọn bài học muốn chạy (tự động nhận diện các bài mới có `bridge\app.py` và tự cài `.venv` nếu chưa có).
 
 ## Cách chạy trên Wokwi.com
 1. Truy cập https://wokwi.com/projects/new/esp32

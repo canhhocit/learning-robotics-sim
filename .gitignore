@@ -9,3 +9,4 @@
 __pycache__/
 *.pyc
 **/bridge/snapshots/
+docs/daily-report/*
