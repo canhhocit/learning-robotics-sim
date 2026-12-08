@@ -169,7 +169,7 @@ function render(s){
   btnTrack.textContent = state.tracking ? '🎯 Tắt bám' : '🎯 Bám mục tiêu';
   btnTrack.className = state.tracking ? 'on' : '';
 
-  const srcText = {webcam:'webcam laptop', simulated:'hình mô phỏng (không thấy webcam)', off:'đang tắt'};
+  const srcText = {webcam:'webcam laptop', ipcam:'camera điện thoại (IP)', simulated:'hình mô phỏng (không thấy webcam)', off:'đang tắt'};
   $('src').textContent = 'Nguồn: ' + (srcText[state.cameraSource] || '--');
 
   if(Array.isArray(s.events)) renderLog(s.events);

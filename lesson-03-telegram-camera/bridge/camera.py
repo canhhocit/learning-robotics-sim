@@ -27,7 +27,7 @@ def _clamp(value: float, lo: float, hi: float) -> float:
 class Camera:
     def __init__(
         self,
-        index: int = 0,
+        index: int | str = 0,
         width: int = 640,
         height: int = 480,
         digital_ptz: bool = True,
@@ -74,7 +74,12 @@ class Camera:
             if self._running:
                 return
             self._cap = self._open_capture()
-            self.source = "webcam" if self._cap is not None else "simulated"
+            if self._cap is None:
+                self.source = "simulated"
+            elif isinstance(self.index, str):
+                self.source = "ipcam"
+            else:
+                self.source = "webcam"
             self._raw = None
             self._prev_gray = None
             self.target_box = None
@@ -106,6 +111,20 @@ class Camera:
         return self._frame_ready.wait(timeout)
 
     def _open_capture(self) -> cv2.VideoCapture | None:
+        if isinstance(self.index, str):
+            cap = cv2.VideoCapture(self.index)
+            if not cap.isOpened():
+                cap.release()
+                return None
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            for _ in range(20):
+                ok, _ = cap.read()
+                if ok:
+                    return cap
+                time.sleep(0.08)
+            cap.release()
+            return None
+
         backends = [cv2.CAP_DSHOW, cv2.CAP_MSMF] if os.name == "nt" else [cv2.CAP_ANY]
         for backend in backends:
             cap = cv2.VideoCapture(self.index, backend)
@@ -138,7 +157,9 @@ class Camera:
                     time.sleep(0.05)
                     continue
                 failures = 0
-                if self.mirror:
+                if frame.shape[1] != self.width or frame.shape[0] != self.height:
+                    frame = cv2.resize(frame, (self.width, self.height), interpolation=cv2.INTER_AREA)
+                if self.mirror and not isinstance(self.index, str):
                     frame = cv2.flip(frame, 1)
             else:
                 frame = self._simulated_frame()

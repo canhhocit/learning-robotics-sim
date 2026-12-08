@@ -46,8 +46,10 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # PTB log mỗi lần getUpdates
 
     esp = ESP32Client(os.getenv("ESP32_URL", "http://localhost:8180"))
+    raw_cam = os.getenv("CAMERA_SOURCE", "").strip() or os.getenv("CAMERA_INDEX", "0").strip()
+    cam_src: int | str = int(raw_cam) if raw_cam.isdigit() else raw_cam
     camera = Camera(
-        index=int(os.getenv("CAMERA_INDEX", "0")),
+        index=cam_src,
         digital_ptz=os.getenv("DIGITAL_PTZ", "1") != "0",
         mirror=os.getenv("CAMERA_MIRROR", "1") != "0",
     )

@@ -157,7 +157,7 @@ copy .env.example .env
 | `TELEGRAM_BOT_TOKEN` | `123456:ABC...` | Token từ `@BotFather`. Để trống nếu chỉ chạy Web. |
 | `ALLOWED_CHAT_IDS` | `7370342275` | Danh sách Chat ID được phép điều khiển (cách nhau dấu phẩy). |
 | `ESP32_URL` | `http://localhost:8180` | Địa chỉ ESP32 (trên mạch thật đổi thành IP LAN trên OLED). |
-| `CAMERA_INDEX` | `0` | Số thứ tự webcam (`0` = mặc định laptop). |
+| `CAMERA_SOURCE` | `0` hoặc `http://...` | `0` = webcam laptop, hoặc dán link IP Webcam từ điện thoại (`http://192.168.1.xx:8080/video`). |
 | `DIGITAL_PTZ` | `1` | `1` = cắt/dịch ảnh theo servo; `0` = tắt khi gắn servo thật. |
 | `CAMERA_MIRROR` | `1` | `1` = lật gương trái–phải; `0` = giữ nguyên ảnh thô. |
 | `WEB_HOST` / `WEB_PORT` | `127.0.0.1` / `5000` | Đổi `WEB_HOST=0.0.0.0` nếu muốn mở trên điện thoại cùng Wi-Fi. |

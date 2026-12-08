@@ -54,6 +54,7 @@ COMMANDS = [
 def format_status(st: dict[str, Any]) -> str:
     cam_line = {
         "webcam": "BẬT (webcam laptop)",
+        "ipcam": "BẬT (camera điện thoại IP)",
         "simulated": "BẬT (hình mô phỏng – không thấy webcam)",
     }.get(st.get("cameraSource", "off"), "TẮT")
 
