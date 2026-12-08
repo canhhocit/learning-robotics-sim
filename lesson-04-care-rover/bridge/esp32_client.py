@@ -2,9 +2,9 @@ import requests
 
 
 class ESP32Client:
-    """HTTP client giao tiếp với ESP32 trên Wokwi (localhost:8180) hoặc LAN."""
+    """HTTP client giao tiếp với ESP32 trên Wokwi (localhost:8181) hoặc LAN."""
 
-    def __init__(self, base_url: str, timeout: float = 1.5):
+    def __init__(self, base_url: str, timeout: float = 0.5):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 

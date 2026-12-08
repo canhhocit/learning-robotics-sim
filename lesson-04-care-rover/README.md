@@ -8,7 +8,7 @@ Hệ thống mini robot di động phục vụ **cả người lớn tuổi lẫ
 
 ```mermaid
 flowchart LR
-    subgraph Wokwi["Wokwi Simulator (ESP32 - Port 80 -> localhost:8180)"]
+    subgraph Wokwi["Wokwi Simulator (ESP32 - Port 80 -> localhost:8181)"]
         ESP["ESP32 Firmware<br/>(sketch.ino)"]
         ESP --> Motors["2x Servo Bánh xe<br/>(GPIO 13, 14)"]
         US["HC-SR04 Sàn<br/>(GPIO 5, 18)"] --> ESP
@@ -42,7 +42,7 @@ flowchart LR
 
 | Phạm vi | Chạy ở đâu | Đảm nhiệm những gì |
 | :--- | :--- | :--- |
-| **Phần cứng / Firmware** | **ESP32 (Wokwi)** ([sketch.ino](./sketch.ino)) | • Điều khiển 2 Servo bánh xe (`FWD`, `REV`, `LEFT`, `RIGHT`, `STOP`).<br>• Đọc `HC-SR04` mỗi `80 ms`: **tự động dừng khẩn cấp** khi gặp vật cản thấp dưới sàn `<= 25 cm`.<br>• Đọc `PIR` (chống nhiễu `50 ms`), `LDR` ngày/đêm (`GPIO 34`), và 2 nút bấm vật lý to rõ (`GPIO 32`, `GPIO 19`).<br>• Bật/tắt đèn LED soi sàn (`GPIO 26`), phát tiếng hiệu Buzzer (`GPIO 25`), vẽ mặt biểu cảm & chữ trạng thái lên OLED `SSD1306`.<br>• Mở HTTP REST API tại port `80` (forward ra `localhost:8180`). |
+| **Phần cứng / Firmware** | **ESP32 (Wokwi)** ([sketch.ino](./sketch.ino)) | • Điều khiển 2 Servo bánh xe (`FWD`, `REV`, `LEFT`, `RIGHT`, `STOP`).<br>• Đọc `HC-SR04` mỗi `80 ms`: **tự động dừng khẩn cấp** khi gặp vật cản thấp dưới sàn `<= 25 cm`.<br>• Đọc `PIR` (chống nhiễu `50 ms`), `LDR` ngày/đêm (`GPIO 34`), và 2 nút bấm vật lý to rõ (`GPIO 32`, `GPIO 19`).<br>• Bật/tắt đèn LED soi sàn (`GPIO 26`), phát tiếng hiệu Buzzer (`GPIO 25`), vẽ mặt biểu cảm & chữ trạng thái lên OLED `SSD1306`.<br>• Mở HTTP REST API tại port `80` (forward ra `localhost:8181`). |
 | **Phần mềm / Bridge** | **Máy tính (Python)** ([bridge/](./bridge)) | • Chạy thuật toán **A\*** tìm đường tránh tường trên bản đồ nhà 2D (`map_nav.py`) giữa các điểm: `Trạm sạc`, `Phòng ngủ`, `Nhà bếp`, `Cửa chính`, `Ban công`.<br>• Xử lý **Chủ động hỏi & Im lặng thông minh**: khi trời tối (`LDR`) + có người dậy (`PIR`), bật đèn dịu và hỏi nhẹ qua loa; mở mic nghe 6s — không ai trả lời thì tự im lặng; có người trả lời thì **format câu nói** thành hành động hoặc tin nhắn Telegram.<br>• Phát giọng nói tiếng Việt qua loa/tai nghe (`edge-tts` + `pygame`), chụp ảnh kiểm tra góc khuất bằng webcam (`camera.py`), phục vụ Web Dashboard & Telegram Bot. |
 
 ---
@@ -126,7 +126,7 @@ sequenceDiagram
 
 ---
 
-## 5. Đặc tả REST API của ESP32 (`http://localhost:8180`)
+## 5. Đặc tả REST API của ESP32 (`http://localhost:8181`)
 
 | Endpoint | Tham số | Mô tả |
 | :--- | :--- | :--- |

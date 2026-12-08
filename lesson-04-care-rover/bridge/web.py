@@ -33,14 +33,28 @@ def create_web_app(hub: RoverHub) -> Flask:
         hub.stop_robot()
         return jsonify({"ok": True})
 
+    @app.post("/api/set_pos")
+    def api_set_pos():
+        data = request.get_json(silent=True) or {}
+        ok = hub.set_rover_pos(int(data.get("x", 0)), int(data.get("y", 0)))
+        return jsonify({"ok": ok})
+
+    @app.post("/api/toggle_obstacle")
+    def api_toggle_obstacle():
+        data = request.get_json(silent=True) or {}
+        ok = hub.toggle_obstacle_cell(int(data.get("x", 0)), int(data.get("y", 0)))
+        return jsonify({"ok": ok})
+
+    @app.post("/api/clear_obstacles")
+    def api_clear_obstacles():
+        hub.clear_obstacles()
+        return jsonify({"ok": True})
+
     @app.post("/api/light")
     def api_light():
         data = request.get_json(silent=True) or {}
         on = bool(data.get("on", False))
-        try:
-            hub.esp.set_light(on)
-        except Exception:
-            pass
+        hub.set_light_manual(on)
         return jsonify({"ok": True})
 
     @app.post("/api/camera")
@@ -51,7 +65,11 @@ def create_web_app(hub: RoverHub) -> Flask:
             hub.cam.start()
         else:
             hub.cam.stop()
-        return jsonify({"ok": True, "camActive": hub.cam.is_active()})
+        return jsonify({
+            "ok": True,
+            "camActive": hub.cam.is_active(),
+            "msg": "Đã bật Camera" if hub.cam.is_active() else "Đã tắt Camera",
+        })
 
     @app.post("/api/say")
     def api_say():
@@ -72,8 +90,8 @@ def create_web_app(hub: RoverHub) -> Flask:
 
     @app.post("/api/listen_now")
     def api_listen_now():
-        hub._handle_pir_trigger(bool(hub.esp_state.get("isNight", True)))
-        return jsonify({"ok": True})
+        ok = hub.trigger_proactive_manual(bool(hub.esp_state.get("isNight", True)))
+        return jsonify({"ok": ok, "msg": "Đang hỏi & nghe..." if ok else "Robot đang nghe rồi!"})
 
     @app.get("/frame.jpg")
     def frame_jpg():

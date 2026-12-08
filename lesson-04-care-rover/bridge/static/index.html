@@ -138,7 +138,13 @@
       <div class="card">
         <h2>🗺️ Bản đồ Nhà 2D &amp; Điều hướng A*</h2>
         <canvas id="mapCanvas" width="640" height="480"></canvas>
-        <div class="hint">Mẹo: Bấm trực tiếp vào tên phòng trên bản đồ để Rover tự tìm đường A* tới đó.</div>
+        <div class="hint" id="uiFeedback">Mẹo: Chọn chế độ click bên dưới để đi tới phòng, đặt Rover vào bất kỳ góc nào, hoặc thả vật cản cho A* tự né!</div>
+        <div class="btn-row">
+          <button id="mNav" class="primary" onclick="setMapMode('nav')">📍 Click đi tới phòng</button>
+          <button id="mPos" onclick="setMapMode('set_pos')">🤖 Đặt vị trí Rover</button>
+          <button id="mObs" onclick="setMapMode('obstacle')">🧱 Thả/Gỡ vật cản</button>
+          <button onclick="post('/api/clear_obstacles')">🧹 Xóa vật cản ảo</button>
+        </div>
         <div class="btn-row">
           <button class="primary" onclick="post('/api/inspect_all')">🔍 Tuần tra Cả nhà</button>
           <button class="good" onclick="nav('kitchen','ESCORT')">🌙 Dẫn ra Bếp</button>
@@ -154,18 +160,18 @@
       </div>
 
       <div class="card">
-        <h2>🗣️ Giao tiếp Giọng nói &amp; Format Câu trả lời</h2>
+        <h2>Giao tiếp &amp; Format trả lời</h2>
         <div class="speech-box">
           <div><b>🤖 Robot hỏi/nói:</b> <span id="robotSpeech">—</span></div>
           <div><b>👤 Người dùng nói:</b> <span id="userSpeech">—</span></div>
-          <div><b>✨ Đã format thành:</b> <span id="formattedIntent" style="color:#86efac;">—</span></div>
+          <div><b>Đc format thành:</b> <span id="formattedIntent" style="color:#86efac;">—</span></div>
         </div>
         <div class="input-row">
-          <input id="voiceSimInput" type="text" placeholder="Thử nói: 'Dẫn bà ra bếp' hoặc 'Nhắn cho con tối nay mẹ ngủ sớm'..." />
+          <input id="voiceSimInput" type="text" placeholder="Speech to voice -> text tele" />
           <button class="primary" onclick="sendVoiceSim()">Thử câu nói</button>
         </div>
         <div class="input-row">
-          <input id="familySayInput" type="text" placeholder="Người trẻ gửi lời nhắn phát ra loa ở nhà..." />
+          <input id="familySayInput" type="text" placeholder="text to speech(tele->speaker)" />
           <button class="good" onclick="sendFamilySay()">🔊 Phát ra loa</button>
         </div>
       </div>
@@ -173,16 +179,16 @@
 
     <div>
       <div class="card cam-wrap">
-        <h2>📷 Camera Kiểm tra Hiện trường</h2>
+        <h2>📷 Camera<span id="camBadge" class="badge" style="font-size:0.78rem; margin-left:6px;">TẮT</span></h2>
         <img id="camImg" src="/stream" alt="Camera Rover" />
         <div class="btn-row">
-          <button class="primary" onclick="setCam(true)">📷 Bật Camera</button>
-          <button onclick="setCam(false)">🚫 Tắt Camera</button>
+          <button id="btnCamOn" class="primary" onclick="setCam(true)">📷 Bật Camera</button>
+          <button id="btnCamOff" onclick="setCam(false)">🚫 Tắt Camera</button>
         </div>
       </div>
 
       <div class="card">
-        <h2>📜 Nhật ký Hoạt động</h2>
+        <h2>Logs</h2>
         <div id="logList" class="log-list"></div>
       </div>
     </div>
@@ -192,13 +198,41 @@
     const canvas = document.getElementById('mapCanvas');
     const ctx = canvas.getContext('2d');
     let latestState = null;
+    let mapMode = 'nav';
+    let isRefreshing = false;
+
+    function showFeedback(msg, isErr = false) {
+      const el = document.getElementById('uiFeedback');
+      el.textContent = msg;
+      el.style.color = isErr ? '#fca5a5' : '#86efac';
+    }
+
+    function setMapMode(m) {
+      mapMode = m;
+      document.getElementById('mNav').className = m === 'nav' ? 'primary' : '';
+      document.getElementById('mPos').className = m === 'set_pos' ? 'warn' : '';
+      document.getElementById('mObs').className = m === 'obstacle' ? 'danger' : '';
+      if (m === 'set_pos') showFeedback('Hãy click vào một ô trống trên bản đồ để đặt Rover.');
+      else if (m === 'obstacle') showFeedback('Hãy click vào ô đường đi trên bản đồ để thả/gỡ vật cản.');
+      else showFeedback('Hãy click vào tên phòng trên bản đồ để Rover tự tìm đường A*.');
+    }
 
     async function post(url, body = {}) {
-      await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.ok === false) {
+          showFeedback(data.msg || 'Thao tác không hợp lệ (trùng tường hoặc đang bận).', true);
+        } else if (data.msg) {
+          showFeedback(data.msg, false);
+        }
+      } catch (e) {
+        showFeedback('Lỗi kết nối tới Python Bridge!', true);
+      }
       refresh();
     }
 
@@ -236,6 +270,15 @@
       const gx = cx / cellW;
       const gy = cy / cellH;
 
+      if (mapMode === 'set_pos') {
+        post('/api/set_pos', { x: Math.floor(gx), y: Math.floor(gy) });
+        return;
+      }
+      if (mapMode === 'obstacle') {
+        post('/api/toggle_obstacle', { x: Math.floor(gx), y: Math.floor(gy) });
+        return;
+      }
+
       let best = null, bestDist = 2.2;
       for (const wp of Object.values(latestState.rooms)) {
         const d = Math.hypot(wp.x + 0.5 - gx, wp.y + 0.5 - gy);
@@ -259,6 +302,14 @@
         for (let x = 0; x < cols; x++) {
           ctx.fillStyle = grid[y][x] === 1 ? '#334155' : '#0f172a';
           ctx.fillRect(x * cw, y * ch, cw - 1, ch - 1);
+        }
+      }
+
+      // Vật cản động / ảo
+      if (st.blocked) {
+        ctx.fillStyle = '#ea580c';
+        for (const [bx, by] of st.blocked) {
+          ctx.fillRect(bx * cw + 3, by * ch + 3, cw - 7, ch - 7);
         }
       }
 
@@ -317,6 +368,8 @@
     }
 
     async function refresh() {
+      if (isRefreshing) return;
+      isRefreshing = true;
       try {
         const res = await fetch('/api/state');
         const st = await res.json();
@@ -341,6 +394,12 @@
         bLight.textContent = 'Đèn sàn: ' + (st.esp?.lightOn ? 'BẬT' : 'TẮT');
         bLight.className = 'badge ' + (st.esp?.lightOn ? 'warn' : '');
 
+        const camBadge = document.getElementById('camBadge');
+        camBadge.textContent = st.camActive ? 'ĐANG BẬT' : 'ĐANG TẮT';
+        camBadge.className = 'badge ' + (st.camActive ? 'ok' : '');
+        document.getElementById('btnCamOn').className = st.camActive ? 'good' : 'primary';
+        document.getElementById('btnCamOff').className = st.camActive ? '' : 'warn';
+
         document.getElementById('robotSpeech').textContent = st.lastRobotSpeech || '—';
         document.getElementById('userSpeech').textContent = st.lastUserSpeech || '—';
         document.getElementById('formattedIntent').textContent = st.lastFormattedIntent || '—';
@@ -353,11 +412,13 @@
         drawMap(st);
       } catch (err) {
         console.error(err);
+      } finally {
+        isRefreshing = false;
       }
     }
 
     refresh();
-    setInterval(refresh, 500);
+    setInterval(refresh, 300);
   </script>
 </body>
 </html>

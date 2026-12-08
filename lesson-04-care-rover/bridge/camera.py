@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from datetime import datetime
@@ -22,7 +23,13 @@ class CameraManager:
         with self._lock:
             if self._active:
                 return
-            cap = cv2.VideoCapture(self.source)
+            if isinstance(self.source, int) and os.name == "nt":
+                cap = cv2.VideoCapture(self.source, cv2.CAP_DSHOW)
+                if not cap.isOpened():
+                    cap.release()
+                    cap = cv2.VideoCapture(self.source)
+            else:
+                cap = cv2.VideoCapture(self.source)
             if cap is not None and cap.isOpened():
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
@@ -77,7 +84,10 @@ class CameraManager:
                     frame = cv2.flip(raw, 1) if self.mirror else raw
 
             if frame is None:
-                frame = self._make_mock_frame(label or "Khong co webcam vat ly")
+                if not self._active:
+                    frame = self._make_mock_frame(label or "CAMERA DANG TAT (Bam Bat Camera)")
+                else:
+                    frame = self._make_mock_frame(label or "Khong co webcam vat ly")
 
             ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
             cv2.rectangle(frame, (0, 0), (frame.shape[1], 32), (15, 20, 30), -1)

@@ -22,7 +22,7 @@ def _parse_chat_ids(raw: str) -> set[int]:
 def main() -> None:
     load_dotenv()
 
-    esp32_url = os.getenv("ESP32_URL", "http://localhost:8180")
+    esp32_url = os.getenv("ESP32_URL", "http://localhost:8181")
     cam_source = os.getenv("CAMERA_SOURCE", "0")
     cam_mirror = os.getenv("CAMERA_MIRROR", "1") == "1"
 

@@ -1,8 +1,8 @@
 import asyncio
 import threading
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from hub import RoverHub
 
@@ -50,10 +50,11 @@ class TelegramBotRunner:
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
 
-        app = Application.builder().token(self.token).build()
+        app = Application.builder().token(self.token).post_init(self._post_init).build()
         self._app = app
 
         app.add_handler(CommandHandler("start", self._cmd_start))
+        app.add_handler(CommandHandler("help", self._cmd_start))
         app.add_handler(CommandHandler("control", self._cmd_control))
         app.add_handler(CommandHandler("status", self._cmd_status))
         app.add_handler(CommandHandler("photo", self._cmd_photo))
@@ -61,6 +62,7 @@ class TelegramBotRunner:
         app.add_handler(CommandHandler("say", self._cmd_say))
         app.add_handler(CommandHandler("myid", self._cmd_myid))
         app.add_handler(CallbackQueryHandler(self._on_callback))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._on_plain_text))
 
         app.run_polling(stop_signals=None)
 
@@ -107,14 +109,31 @@ class TelegramBotRunner:
         chat_id = update.effective_chat.id if update.effective_chat else 0
         await update.message.reply_text(f"🆔 Chat ID của bạn là: `{chat_id}`", parse_mode="Markdown")
 
+    async def _post_init(self, app: Application) -> None:
+        try:
+            await app.bot.set_my_commands([
+                BotCommand("start", "Khởi động & xem hướng dẫn"),
+                BotCommand("help", "Danh sách lệnh & cách dùng"),
+                BotCommand("control", "Mở bảng nút điều khiển nhanh"),
+                BotCommand("inspect", "Tuần tra kiểm tra nhà"),
+                BotCommand("say", "Phát lời nhắn ra loa ở nhà"),
+                BotCommand("photo", "Chụp ảnh hiện trường"),
+                BotCommand("status", "Xem trạng thái ESP32 & vị trí"),
+                BotCommand("myid", "Xem Chat ID của bạn"),
+            ])
+        except Exception:
+            pass
+
     async def _cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._guard(update):
             return
         await update.message.reply_text(
             "🤖 *Care & Safety Rover sẵn sàng!*\n"
+            "💬 *Chat bình thường (không cần lệnh):* Nhắn bất kỳ câu gì là robot tự đọc to tiếng Việt ra loa ở nhà.\n\n"
+            "• `/help` — Xem lại hướng dẫn này\n"
             "• `/control` — Bảng nút điều khiển nhanh\n"
             "• `/inspect` — Kiểm tra cả nhà (hoặc `/inspect kitchen`)\n"
-            "• `/say <lời nhắn>` — Phát giọng nói tiếng Việt ra loa ở nhà\n"
+            "• `/say <lời nhắn>` — Phát giọng nói ra loa\n"
             "• `/photo` — Chụp ảnh hiện trường\n"
             "• `/status` — Xem trạng thái cảm biến & vị trí",
             parse_mode="Markdown",
@@ -200,3 +219,14 @@ class TelegramBotRunner:
         elif data == "stop":
             self.hub.stop_robot()
             await query.edit_message_text("🛑 Đã dừng Rover.", reply_markup=_build_keyboard())
+
+    async def _on_plain_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await self._guard(update):
+            return
+        if not update.message or not update.message.text:
+            return
+        text = update.message.text.strip()
+        if not text:
+            return
+        self.hub.say_from_family(text, sender="Telegram")
+        await update.message.reply_text(f"🔊 Đã phát ra loa ở nhà:\n\"{text}\"")

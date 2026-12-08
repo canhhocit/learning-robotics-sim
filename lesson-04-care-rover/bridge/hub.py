@@ -7,6 +7,8 @@ from typing import Callable
 from camera import CameraManager
 from esp32_client import ESP32Client
 from map_nav import (
+    GRID_HEIGHT,
+    GRID_WIDTH,
     HOUSE_GRID,
     ROOM_WAYPOINTS,
     compute_drive_cmd,
@@ -74,6 +76,7 @@ class RoverHub:
         self.target_room: str | None = None
         self.mission_queue: list[tuple[str, str]] = []  # [(mode, room_key), ...]
         self.current_path: list[tuple[int, int]] = []
+        self.dynamic_blocked: set[tuple[int, int]] = set()
         self._last_step_ts = 0.0
         self._last_obstacle_warn_ts = 0.0
 
@@ -111,14 +114,40 @@ class RoverHub:
         with self._lock:
             self.last_robot_speech = text
         if face or oled_text:
-            self._safe_esp(lambda: self.esp.set_oled(face or "happy", oled_text or "DANG NOI..."))
+            self._async_esp(lambda: self.esp.set_oled(face or "happy", oled_text or "DANG NOI..."))
         self.voice.speak(text, blocking=blocking)
 
     def _safe_esp(self, fn: Callable[[], dict]) -> dict | None:
+        if not self.esp_online:
+            return None
         try:
             return fn()
         except Exception:
             return None
+
+    def _async_esp(self, fn: Callable[[], dict]) -> None:
+        if not self.esp_online:
+            return
+        threading.Thread(target=self._safe_esp, args=(fn,), daemon=True).start()
+
+    def set_light_manual(self, on: bool) -> None:
+        with self._lock:
+            self.esp_state["lightOn"] = on
+        self._async_esp(lambda: self.esp.set_light(on))
+        self._log_event("light", f"{'Bật' if on else 'Tắt'} đèn soi sàn")
+
+    def trigger_proactive_manual(self, is_night: bool = True) -> bool:
+        with self._lock:
+            if self._proactive_busy:
+                return False
+            self._last_proactive_ts = time.time()
+            self._proactive_busy = True
+        threading.Thread(
+            target=self._run_proactive_dialogue,
+            args=(is_night,),
+            daemon=True,
+        ).start()
+        return True
 
     def start(self) -> None:
         threading.Thread(target=self._poll_loop, daemon=True).start()
@@ -256,7 +285,7 @@ class RoverHub:
             return False
         wp = ROOM_WAYPOINTS[room_key]
         with self._lock:
-            path = find_astar_path(self.pos, (wp.x, wp.y))
+            path = find_astar_path(self.pos, (wp.x, wp.y), self.dynamic_blocked)
             if not path:
                 return False
             self.mode = mode
@@ -265,11 +294,11 @@ class RoverHub:
             self.current_path = path[1:]  # bỏ ô đang đứng
 
         if mode == "ESCORT":
-            self._safe_esp(lambda: self.esp.set_light(True))
-            self._safe_esp(lambda: self.esp.set_oled("escort", f"DAN TOI {wp.key.upper()}"))
+            self._async_esp(lambda: self.esp.set_light(True))
+            self._async_esp(lambda: self.esp.set_oled("escort", f"DAN TOI {wp.key.upper()}"))
             self._say(f"Bắt đầu soi đèn dẫn đường tới {wp.label}.")
         else:
-            self._safe_esp(lambda: self.esp.set_oled("happy", f"KIEM TRA {wp.key.upper()}"))
+            self._async_esp(lambda: self.esp.set_oled("happy", f"KIEM TRA {wp.key.upper()}"))
 
         self._log_event("nav", f"[{source}] {mode} -> {wp.label} ({len(path)-1} bước)")
         return True
@@ -291,17 +320,17 @@ class RoverHub:
                 self.mode = "IDLE"
                 self.target_room = None
                 self.current_path = []
-                self._safe_esp(lambda: self.esp.drive("STOP"))
-                self._safe_esp(lambda: self.esp.set_oled("idle", "HOAN THANH"))
+                self._async_esp(lambda: self.esp.drive("STOP"))
+                self._async_esp(lambda: self.esp.set_oled("idle", "HOAN THANH"))
                 return
             next_mode, next_room = self.mission_queue.pop(0)
             wp = ROOM_WAYPOINTS[next_room]
-            path = find_astar_path(self.pos, (wp.x, wp.y))
+            path = find_astar_path(self.pos, (wp.x, wp.y), self.dynamic_blocked)
             self.mode = next_mode
             self.target_room = next_room
             self.current_path = path[1:] if path else []
 
-        self._safe_esp(lambda: self.esp.set_oled("happy", f"DI TOI {wp.key.upper()}"))
+        self._async_esp(lambda: self.esp.set_oled("happy", f"DI TOI {wp.key.upper()}"))
 
     def stop_robot(self) -> None:
         with self._lock:
@@ -309,9 +338,54 @@ class RoverHub:
             self.target_room = None
             self.mission_queue = []
             self.current_path = []
-        self._safe_esp(lambda: self.esp.drive("STOP"))
-        self._safe_esp(lambda: self.esp.set_oled("idle", "DA DUNG"))
+        self._async_esp(lambda: self.esp.drive("STOP"))
+        self._async_esp(lambda: self.esp.set_oled("idle", "DA DUNG"))
         self._log_event("nav", "Dừng robot khẩn cấp")
+
+    def set_rover_pos(self, x: int, y: int) -> bool:
+        if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
+            return False
+        if HOUSE_GRID[y][x] == 1 or (x, y) in self.dynamic_blocked:
+            return False
+        with self._lock:
+            self.pos = (x, y)
+            if self.mode in ("INSPECT", "ESCORT") and self.target_room:
+                wp = ROOM_WAYPOINTS[self.target_room]
+                path = find_astar_path(self.pos, (wp.x, wp.y), self.dynamic_blocked)
+                self.current_path = path[1:] if path else []
+        self._log_event("nav", f"Đặt lại vị trí Rover tại ({x}, {y})")
+        return True
+
+    def toggle_obstacle_cell(self, x: int, y: int) -> bool:
+        if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
+            return False
+        if HOUSE_GRID[y][x] == 1:
+            return False
+        with self._lock:
+            cell = (x, y)
+            if cell == self.pos:
+                return False
+            if cell in self.dynamic_blocked:
+                self.dynamic_blocked.remove(cell)
+                added = False
+            else:
+                self.dynamic_blocked.add(cell)
+                added = True
+            if self.mode in ("INSPECT", "ESCORT") and self.target_room:
+                wp = ROOM_WAYPOINTS[self.target_room]
+                path = find_astar_path(self.pos, (wp.x, wp.y), self.dynamic_blocked)
+                self.current_path = path[1:] if path else []
+        self._log_event("obstacle", f"{'Thả' if added else 'Gỡ'} vật cản ảo tại ({x}, {y})")
+        return True
+
+    def clear_obstacles(self) -> None:
+        with self._lock:
+            self.dynamic_blocked.clear()
+            if self.mode in ("INSPECT", "ESCORT") and self.target_room:
+                wp = ROOM_WAYPOINTS[self.target_room]
+                path = find_astar_path(self.pos, (wp.x, wp.y))
+                self.current_path = path[1:] if path else []
+        self._log_event("obstacle", "Đã xóa toàn bộ vật cản ảo")
 
     def _nav_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -327,6 +401,24 @@ class RoverHub:
             if mode in ("INSPECT", "ESCORT") and path:
                 if obstacle:
                     self._safe_esp(lambda: self.esp.drive("STOP"))
+                    rerouted = False
+                    if target_room and len(path) > 1:
+                        wp = ROOM_WAYPOINTS[target_room]
+                        nxt_cell = path[0]
+                        if nxt_cell != (wp.x, wp.y):
+                            with self._lock:
+                                self.dynamic_blocked.add(nxt_cell)
+                                alt = find_astar_path(pos, (wp.x, wp.y), self.dynamic_blocked)
+                                if alt:
+                                    self.current_path = alt[1:]
+                                    rerouted = True
+                                else:
+                                    self.dynamic_blocked.discard(nxt_cell)
+                    if rerouted:
+                        self._log_event("obstacle", "HC-SR04 gặp vật cản -> A* tự tính đường vòng mới!")
+                        self._say("Phía trước có vật cản, con tự tìm đường vòng nhé ạ!", face="happy", oled_text="TIM DUONG VONG")
+                        time.sleep(0.5)
+                        continue
                     if now - self._last_obstacle_warn_ts > 5.0:
                         self._last_obstacle_warn_ts = now
                         self._log_event("obstacle", "HC-SR04 phát hiện vật cản dưới sàn — tạm dừng!")
@@ -334,11 +426,11 @@ class RoverHub:
                     time.sleep(0.4)
                     continue
 
-                if now - self._last_step_ts >= 0.45:
+                if now - self._last_step_ts >= 0.28:
                     self._last_step_ts = now
                     nxt = path[0]
                     cmd, new_heading = compute_drive_cmd(pos, heading, nxt)
-                    self._safe_esp(lambda: self.esp.drive(cmd))
+                    self._async_esp(lambda c=cmd: self.esp.drive(c))
 
                     with self._lock:
                         self.heading = new_heading
@@ -412,6 +504,7 @@ class RoverHub:
                 "mode": self.mode,
                 "targetRoom": self.target_room,
                 "path": [list(p) for p in self.current_path],
+                "blocked": [list(p) for p in self.dynamic_blocked],
                 "grid": HOUSE_GRID,
                 "rooms": {
                     k: {"key": v.key, "label": v.label, "x": v.x, "y": v.y}
