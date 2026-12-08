@@ -237,9 +237,12 @@ class TelegramBot:
     async def _on_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
         data = query.data or ""
+        try:
+            await query.answer("Đang chụp..." if data == "photo" else None)
+        except BadRequest:
+            pass  # query quá hạn nếu user bấm dồn hoặc bot mới khởi động lại
 
         if data == "photo":
-            await query.answer("Đang chụp...")
             await self._send_photo(query.message.chat_id, context, "📸 Ảnh chụp theo yêu cầu")
             return
 
@@ -260,10 +263,10 @@ class TelegramBot:
         else:
             ok, res = False, "Nút không hợp lệ"
 
-        await query.answer("OK" if ok else str(res)[:180])
         st = self.hub.status()
+        prefix = "" if ok else f"❌ {res}\n\n"
         try:
-            await query.edit_message_text(format_status(st), reply_markup=control_keyboard(st))
+            await query.edit_message_text(prefix + format_status(st), reply_markup=control_keyboard(st))
         except BadRequest:
             pass  # nội dung không đổi -> Telegram báo "message is not modified"
 
@@ -291,7 +294,8 @@ class TelegramBot:
             return
         self._last_alert_at = now
 
-        caption = f"🚨 Phát hiện chuyển động lúc {event['time']} (lần #{event.get('seq')})"
+        src = event.get("source", f"PIR #{event.get('seq')}")
+        caption = f"🚨 Phát hiện chuyển động ({src}) lúc {event['time']}"
         try:
             data: bytes | None = await asyncio.to_thread(self.hub.snapshot, "motion")
         except Exception:

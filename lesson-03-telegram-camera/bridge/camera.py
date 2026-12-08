@@ -32,12 +32,14 @@ class Camera:
         height: int = 480,
         digital_ptz: bool = True,
         zoom: float = 0.6,
+        mirror: bool = True,
     ) -> None:
         self.index = index
         self.width = width
         self.height = height
         self.digital_ptz = digital_ptz
         self.zoom = zoom
+        self.mirror = mirror
 
         self._lock = threading.Lock()
         self._cap: cv2.VideoCapture | None = None
@@ -136,6 +138,8 @@ class Camera:
                     time.sleep(0.05)
                     continue
                 failures = 0
+                if self.mirror:
+                    frame = cv2.flip(frame, 1)
             else:
                 frame = self._simulated_frame()
                 time.sleep(1 / 20)
@@ -155,14 +159,14 @@ class Camera:
             return
 
         delta = cv2.absdiff(self._prev_gray, gray)
-        # Cập nhật nền chậm để bám chuyển động mượt
-        self._prev_gray = cv2.addWeighted(self._prev_gray, 0.75, gray, 0.25, 0)
-        _, thresh = cv2.threshold(delta, 22, 255, cv2.THRESH_BINARY)
+        # Cập nhật nền chậm (6%/frame) để khung nhận diện giữ ổn định khi người di chuyển chậm
+        self._prev_gray = cv2.addWeighted(self._prev_gray, 0.94, gray, 0.06, 0)
+        _, thresh = cv2.threshold(delta, 18, 255, cv2.THRESH_BINARY)
         thresh = cv2.dilate(thresh, None, iterations=2)
         contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
         best = None
-        best_area = 900.0
+        best_area = 800.0
         for c in contours:
             area = cv2.contourArea(c)
             if area > best_area:
@@ -179,7 +183,16 @@ class Camera:
         cx = x + bw / 2.0
         cy = y + bh / 2.0
         self.target_box = best
-        self.target_error = ((cx - w / 2.0) / (w / 2.0), (cy - h / 2.0) / (h / 2.0))
+        if self.digital_ptz:
+            # Tính độ lệch so với tâm vùng nhìn hiện tại (closed-loop feedback)
+            px = (_clamp(self._view_pan, PAN_MIN, PAN_MAX) - PAN_MIN) / (PAN_MAX - PAN_MIN)
+            ty = (_clamp(self._view_tilt, TILT_MIN, TILT_MAX) - TILT_MIN) / (TILT_MAX - TILT_MIN)
+            cw, ch = w * self.zoom, h * self.zoom
+            vx = (w - cw) * px + cw / 2.0
+            vy = (h - ch) * (1 - ty) + ch / 2.0
+            self.target_error = ((cx - vx) / (cw / 2.0), (cy - vy) / (ch / 2.0))
+        else:
+            self.target_error = ((cx - w / 2.0) / (w / 2.0), (cy - h / 2.0) / (h / 2.0))
 
     # ----------------------------------------------------------------- frames
     def get_frame(self) -> np.ndarray:

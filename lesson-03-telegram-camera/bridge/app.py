@@ -49,6 +49,7 @@ def main() -> None:
     camera = Camera(
         index=int(os.getenv("CAMERA_INDEX", "0")),
         digital_ptz=os.getenv("DIGITAL_PTZ", "1") != "0",
+        mirror=os.getenv("CAMERA_MIRROR", "1") != "0",
     )
     hub = RobotHub(esp, camera, BASE_DIR / "snapshots")
     hub.start()

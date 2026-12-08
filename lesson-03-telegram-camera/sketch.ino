@@ -225,6 +225,14 @@ void setupWebServer() {
     sendStatus();
   });
 
+  server.on("/api/beep", HTTP_GET, []() {
+    int ms = server.hasArg("ms") ? clampInt(server.arg("ms").toInt(), 50, 1500) : 250;
+    if (armed) {
+      tone(PIN_BUZZER, 1500, ms);
+    }
+    sendStatus();
+  });
+
   server.on("/api/cam", HTTP_GET, []() {
     camOn = argIsOn("on");
     digitalWrite(PIN_LED_REC, camOn ? HIGH : LOW);

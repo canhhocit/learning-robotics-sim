@@ -44,6 +44,8 @@ class RobotHub:
         self._last_motion_seq: int | None = None
         self.tracking_on = False
         self._last_track_at = 0.0
+        self._cam_motion_hits = 0
+        self._last_cam_alert_at = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -80,6 +82,7 @@ class RobotHub:
                     self.log_event("system", f"Đã kết nối ESP32 ({status.get('ip', '?')})")
                 was_online = True
                 self._check_motion(status)
+                self._check_camera_intrusion(status)
                 self._update_visual_tracking()
             except Exception as exc:  # ESP32 chưa chạy / Wokwi đang dừng
                 with self._state_lock:
@@ -119,25 +122,52 @@ class RobotHub:
             except Exception:
                 log.exception("Motion listener lỗi")
 
+    def _check_camera_intrusion(self, status: dict[str, Any]) -> None:
+        """Tự động phát hiện chuyển động trên webcam -> khóa tuần tra, kêu còi ESP32 và gửi Telegram."""
+        if not self.camera.is_on or not status.get("armed"):
+            self._cam_motion_hits = 0
+            return
+        if self.camera.target_box is None:
+            self._cam_motion_hits = 0
+            return
+
+        self._cam_motion_hits += 1
+        if self._cam_motion_hits < 2:  # cần 2 lần liên tiếp để tránh nhiễu 1 frame
+            return
+
+        now = time.monotonic()
+        if now - self._last_cam_alert_at < 10.0:
+            return
+        self._last_cam_alert_at = now
+        self._call(self.esp.beep, 300)
+
+        event = self.log_event("motion", "Camera OpenCV phát hiện người/chuyển động → báo động")
+        event.update(source="Camera OpenCV", armed=True)
+        for callback in list(self._listeners):
+            try:
+                callback(event)
+            except Exception:
+                log.exception("Camera motion listener lỗi")
+
     def _update_visual_tracking(self) -> None:
         """Bộ điều khiển P (Visual Servoing): tự xoay servo bám theo vùng chuyển động trên camera."""
         if not self.tracking_on or not self.camera.is_on:
             return
         now = time.monotonic()
-        if now - self._last_track_at < 0.35:
+        if now - self._last_track_at < 0.28:
             return
         err = self.camera.target_error
         if err is None:
             return
         ex, ey = err
-        deadzone = 0.14
-        kp = 14.0
+        deadzone = 0.08
+        kp = 28.0
         dpan = int(round(kp * ex)) if abs(ex) > deadzone else 0
         dtilt = int(round(-kp * ey)) if abs(ey) > deadzone else 0
         if dpan == 0 and dtilt == 0:
             return
-        dpan = max(-12, min(12, dpan))
-        dtilt = max(-12, min(12, dtilt))
+        dpan = max(-18, min(18, dpan))
+        dtilt = max(-18, min(18, dtilt))
         self._last_track_at = now
         self.move(dpan=dpan, dtilt=dtilt)
 
